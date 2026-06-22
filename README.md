@@ -1,9 +1,34 @@
 # Fitbit Health Explorer
 
-A small Electron app that connects to the **Google Health API** (the successor to
-the deprecated Fitbit Web API) and renders a Whoop/Bevel‑style dashboard from your
-Fitbit data: **derived scores** (Recovery, Sleep, Strain, Readiness) plus recovery
-vitals, daily activity, sleep stages, and workouts.
+> **Open-source WHOOP / Bevel alternative** — a free, local-first health dashboard for your **Fitbit** data.
+
+A desktop Electron app that connects to the **Google Health API** (the successor to
+the deprecated Fitbit Web API) and renders a **WHOOP / Bevel‑style dashboard** from your
+Fitbit wearable data: **derived scores** (Recovery, Sleep, Strain, Readiness, Physio Age)
+plus recovery vitals, daily activity, sleep stage timeline, and workouts — all computed
+locally with no subscription fees.
+
+Works with **Fitbit Charge 6**, **Pixel Watch**, **Fitbit Sense 2**, **Fitbit Versa 4**,
+and any device that syncs to the Google Health API.
+
+![Fitbit Health Explorer — Dashboard Preview](preview.png)
+
+### Why?
+
+- 🆓 **Free** — no monthly subscription like WHOOP ($30/mo) or Bevel
+- 🔒 **Private** — all data stays on your machine, no third-party servers
+- 📊 **Detailed** — sleep timeline graph with hover crosshair, stage breakdown, trend charts
+- ⚡ **Fast** — cache-first loading with smart incremental sync
+- 🎨 **Beautiful** — liquid-glass UI with light/dark mode
+
+### Keywords & Comparisons
+
+Fitbit dashboard, WHOOP alternative, Bevel alternative, free WHOOP, open source health dashboard,
+Fitbit recovery score, Fitbit sleep score, Fitbit strain score, Fitbit readiness score,
+HRV tracking, sleep stages, Google Health API, Fitbit Charge 6 dashboard, Pixel Watch dashboard,
+health metrics, wearable analytics, quantified self, biometrics dashboard.
+
+---
 
 Raw metrics are synced to a local store and turned into baseline‑relative scores.
 
