@@ -1,0 +1,16 @@
+{
+  "name": "fitbit-health-test",
+  "version": "1.0.0",
+  "description": "Test app for Google Health API (Fitbit data)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "google-auth-library": "^9.0.0"
+  },
+  "devDependencies": {
+    "electron": "^29.0.0"
+  }
+}

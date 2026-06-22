@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+  <title>Fitbit Health Explorer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true"></div>
+  <header>
+    <h1><span class="logo">💪</span> Fitbit Health Explorer</h1>
+    <div class="header-controls">
+      <span class="status">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">Not connected</span>
+      </span>
+      <span id="updated" class="updated" hidden></span>
+      <select id="days-select" title="Time range">
+        <option value="7">Last 7 days</option>
+        <option value="14">Last 14 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </select>
+      <button class="btn-ghost icon-btn" id="theme-toggle" title="Toggle light / dark">🌙</button>
+      <button class="btn-ghost" id="refresh-btn" disabled>Refresh</button>
+      <button class="btn-primary" id="login-btn">Connect with Google</button>
+      <button class="btn-ghost" id="logout-btn" hidden>Disconnect</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="notice" class="notice">
+      <span class="big">🔐</span>
+      Connect your Google account to load your Fitbit health data.
+    </div>
+
+    <div id="dashboard" hidden>
+      <div class="section-title">Today · scores</div>
+      <div class="grid gauges" id="scores-grid"></div>
+
+      <div class="section-title trends-head">
+        <span>Trends</span>
+        <span class="trends-controls">
+          <select id="trend-metric">
+            <optgroup label="Scores">
+              <option value="recovery" selected>Recovery</option>
+              <option value="bioAge">Physio age</option>
+              <option value="sleep">Sleep score</option>
+              <option value="strain">Strain</option>
+              <option value="readiness">Readiness</option>
+            </optgroup>
+            <optgroup label="Vitals">
+              <option value="hrv">HRV (ms)</option>
+              <option value="restingHr">Resting HR</option>
+              <option value="spo2">SpO₂ (%)</option>
+              <option value="respiratoryRate">Respiratory rate</option>
+            </optgroup>
+            <optgroup label="Activity">
+              <option value="steps">Steps</option>
+              <option value="activeEnergyKcal">Active energy (kcal)</option>
+              <option value="hrAvg">Avg heart rate</option>
+              <option value="azmTotal">Active zone min</option>
+              <option value="sleepAsleepMin">Sleep (min asleep)</option>
+            </optgroup>
+          </select>
+          <select id="trend-range">
+            <option value="14">14 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="90">90 days</option>
+          </select>
+        </span>
+      </div>
+      <div class="card chart-card" id="trend-chart"></div>
+
+      <div class="section-title">Recovery &amp; Vitals · latest</div>
+      <div class="grid" id="recovery-grid"></div>
+
+      <div class="section-title">Activity · daily</div>
+      <div class="grid" id="activity-grid"></div>
+
+      <div class="section-title">Sleep</div>
+      <div class="grid" id="sleep-grid"></div>
+
+      <div class="section-title">Workouts</div>
+      <div class="grid" id="workouts-grid"></div>
+
+      <div class="section-title">Profile</div>
+      <div class="grid" id="profile-grid"></div>
+
+      <div class="raw-wrap">
+        <details>
+          <summary>Raw API response (debug)</summary>
+          <pre id="raw-json"></pre>
+        </details>
+      </div>
+    </div>
+  </main>
+
+  <div id="info-modal" class="modal" hidden>
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <button class="modal-close" id="modal-close" aria-label="Close">✕</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

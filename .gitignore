@@ -1,0 +1,12 @@
+node_modules/
+
+# Secrets — never commit
+credentials.json
+token.json
+
+# Local data store
+data/
+
+# Logs
+*.log
+npm-debug.log*
