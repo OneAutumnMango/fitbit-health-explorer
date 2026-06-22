@@ -34,6 +34,8 @@ Raw metrics are synced to a local store and turned into baseline‑relative scor
 
 ## Prerequisites
 
+Follow the official [Google Health API setup guide](https://developers.google.com/health/setup) to create your project, then:
+
 1. A Google Cloud project with the **Google Health API** enabled.
 2. An **OAuth 2.0 Client ID** of type **Desktop app**. Download its JSON and save
    it as `credentials.json` in this folder (it has an `"installed"` key).
