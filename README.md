@@ -40,7 +40,7 @@ Raw metrics are synced to a local store and turned into baseline‑relative scor
 
 In that project:
 
-1. Create an **OAuth 2.0 Client ID** and download its JSON as `credentials.json`:
+1. Create an **OAuth 2.0 Client ID** and note its client ID and secret:
    - for the default `localhost` address, type **Desktop app**;
    - for your own domain, type **Web application**, with your exact redirect URL
      (for example `https://example.com/oauth/callback`) under
@@ -58,15 +58,21 @@ In that project:
 
 ## Run
 
+Make your own `.env` file from `.env.example` and fill in the client ID and secret.
+Then:
+
 ```bash
 mkdir -p data
-cp /path/to/credentials.json data/
 docker compose up -d --build
 ```
 
 Open <http://localhost:8080> and click **Connect with Google**. If the page Google
 sends you back to does not load (for example, you are browsing from another
 machine), copy its address into the connect dialog.
+
+Instead of `.env`, you can save the client's downloaded JSON as
+`data/credentials.json`. If both are present, `.env` wins. After editing `.env`,
+run `docker compose up -d` again.
 
 Create `data/` yourself before the first start; if Docker creates it, the app
 cannot write to it. The container runs as user 1000. If yours differs, start with
@@ -76,6 +82,7 @@ cannot write to it. The container runs as user 1000. If yours differs, start wit
 
 | Environment variable | Default | Meaning |
 |---|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Your OAuth client |
 | `OAUTH_REDIRECT_URI` | `http://localhost:8080/oauth/callback` | Where Google returns after sign-in |
 | `TZ` | your Google account's time zone | Time zone used to group days |
 
@@ -89,8 +96,8 @@ disconnect the account. By default only this machine can reach it. If you expose
 through a Cloudflare Tunnel, put **Cloudflare Access** in front: a plain tunnel is
 public.
 
-`data/` holds your health database, `credentials.json` and `token.json`. It is
-git-ignored; never commit or share it.
+`.env` holds your client secret. `data/` holds your health database, `token.json`
+and any `credentials.json`. Both are git-ignored; never commit or share them.
 
 ## Appearance
 

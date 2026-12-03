@@ -20,6 +20,13 @@ function parseTimeZone(value) {
   return value;
 }
 
+// The OAuth client, if both variables are set; otherwise credentials.json is used.
+function parseGoogleClient(env) {
+  const client_id = env.GOOGLE_CLIENT_ID?.trim();
+  const client_secret = env.GOOGLE_CLIENT_SECRET?.trim();
+  return client_id && client_secret ? { client_id, client_secret } : null;
+}
+
 function loadConfig(env = process.env) {
   const redirectUri = env.OAUTH_REDIRECT_URI || 'http://localhost:8080/oauth/callback';
   return {
@@ -27,6 +34,7 @@ function loadConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     dataDir: env.DATA_DIR || './data',
     redirectUri,
+    googleClient: parseGoogleClient(env),
     callbackPath: parseRedirect(redirectUri).pathname,
     timeZone: parseTimeZone(env.TZ),
   };

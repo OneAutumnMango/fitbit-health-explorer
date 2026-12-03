@@ -50,7 +50,9 @@ function targets() {
 
 async function main() {
   const config = loadConfig();
-  const auth = createAuth({ dataDir: config.dataDir, redirectUri: config.redirectUri });
+  const auth = createAuth({
+    dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
+  });
   const token = await auth.getAccessToken();
   const outDir = path.join(config.dataDir, 'probe');
   fs.mkdirSync(outDir, { recursive: true });

@@ -6,3 +6,5 @@ tests
 credentials.json
 token.json
 session-log.md
+.env
+.env.*

@@ -946,7 +946,7 @@ function setUpdating(on, text) {
 
 function bannerMessages() {
   const messages = [];
-  if (!status.hasCredentials) messages.push('Add credentials.json to the data folder');
+  if (!status.hasCredentials) messages.push('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then restart');
   if (status.needsReconnect) messages.push('Google connection expired. Reconnect.');
   if (status.connected && !status.needsReconnect) {
     const error = status.lastError || refreshFailed;

@@ -5,6 +5,8 @@ services:
     ports: ["127.0.0.1:8080:8080"]
     volumes: ["./data:/data"]
     environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       TZ: ${TZ:-}
       OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:8080/oauth/callback}
     restart: unless-stopped

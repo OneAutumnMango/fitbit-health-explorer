@@ -112,3 +112,21 @@ test('disconnect removes the token, even during a refresh', async () => {
   await assert.rejects(pending);
   assert.equal(fs.existsSync(tokenFile), false);
 });
+test('a client from the environment works without credentials.json and wins over it', () => {
+  for (const credentials of [false, true]) {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-auth-'));
+    if (credentials) {
+      fs.writeFileSync(path.join(dataDir, 'credentials.json'), JSON.stringify({ web: { client_id: 'file', client_secret: 'file' } }));
+    }
+    let used;
+    class FakeClient {
+      constructor(id, secret) { used = [id, secret]; }
+      generateAuthUrl() { return 'u'; }
+    }
+    const auth = createAuth({ dataDir, redirectUri: REDIRECT, OAuth2Client: FakeClient,
+      googleClient: { client_id: 'env', client_secret: 'envsecret' } });
+    assert.equal(auth.status().hasCredentials, true);
+    auth.startUrl();
+    assert.deepEqual(used, ['env', 'envsecret']);
+  }
+});

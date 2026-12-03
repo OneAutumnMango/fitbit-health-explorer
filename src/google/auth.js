@@ -13,13 +13,14 @@ function readJson(file) {
   catch { return null; }
 }
 
-function createAuth({ dataDir, redirectUri, OAuth2Client = google.OAuth2Client }) {
+function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = google.OAuth2Client }) {
   const credentialsFile = path.join(dataDir, 'credentials.json');
   const tokenFile = path.join(dataDir, 'token.json');
   let pending = null; // the one outstanding { state, createdAt }
   let needsReconnect = false;
 
   function credentials() {
+    if (googleClient) return googleClient;
     const file = readJson(credentialsFile);
     const c = file?.installed || file?.web;
     return c?.client_id && c?.client_secret ? c : null;
@@ -40,7 +41,7 @@ function createAuth({ dataDir, redirectUri, OAuth2Client = google.OAuth2Client }
 
   function client() {
     const c = credentials();
-    if (!c) throw new Error('Add credentials.json to the data folder');
+    if (!c) throw new Error('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or add credentials.json to the data folder');
     return new OAuth2Client(c.client_id, c.client_secret, redirectUri);
   }
 

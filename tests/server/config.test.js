@@ -19,3 +19,9 @@ test('rejects bad redirect', () => {
     assert.throws(() => loadConfig({ OAUTH_REDIRECT_URI: v }), /OAUTH_REDIRECT_URI/);
 });
 test('rejects bad time zone', () => assert.throws(() => loadConfig({ TZ: 'Mars/Base' }), /TZ/));
+test('Google client from the environment needs both values', () => {
+  assert.equal(loadConfig({}).googleClient, null);
+  assert.equal(loadConfig({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: '' }).googleClient, null);
+  assert.deepEqual(loadConfig({ GOOGLE_CLIENT_ID: ' id ', GOOGLE_CLIENT_SECRET: 'secret' }).googleClient,
+    { client_id: 'id', client_secret: 'secret' });
+});

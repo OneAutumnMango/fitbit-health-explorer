@@ -135,7 +135,9 @@ function main() {
   catch (e) { console.error(e.message); process.exit(1); }
 
   const store = getStore({ dir: config.dataDir });
-  const auth = createAuth({ dataDir: config.dataDir, redirectUri: config.redirectUri });
+  const auth = createAuth({
+    dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
+  });
   const scheduler = createScheduler({
     run: async () => {
       const { connected, needsReconnect } = auth.status();
@@ -147,7 +149,7 @@ function main() {
   const publicDir = path.join(__dirname, '../../public');
   createServer({ config, store, auth, scheduler, publicDir }).listen(config.port, config.host, () => {
     console.log(`Dashboard on http://${config.host}:${config.port}`);
-    if (!auth.status().hasCredentials) console.log(`Add credentials.json to ${path.resolve(config.dataDir)}`);
+    if (!auth.status().hasCredentials) console.log(`Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or add credentials.json to ${path.resolve(config.dataDir)}`);
     scheduler.start();
   });
   // As PID 1 in a container, Node ignores these unless handled.
