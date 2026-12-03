@@ -1,0 +1,10 @@
+services:
+  health:
+    build: .
+    user: "${UID:-1000}:${GID:-1000}"
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./data:/data"]
+    environment:
+      TZ: ${TZ:-}
+      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:8080/oauth/callback}
+    restart: unless-stopped

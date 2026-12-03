@@ -2,7 +2,7 @@
 
 > **Open-source WHOOP / Bevel alternative** — a free, local-first health dashboard for your **Fitbit** data.
 
-A desktop Electron app that connects to the **Google Health API** (the successor to
+A self-hosted web dashboard, run with Docker, that connects to the **Google Health API** (the successor to
 the deprecated Fitbit Web API) and renders a **WHOOP / Bevel‑style dashboard** from your
 Fitbit wearable data: **derived scores** (Recovery, Sleep, Strain, Readiness, Physio Age)
 plus recovery vitals, daily activity, sleep stage timeline, and workouts — all computed
@@ -16,9 +16,9 @@ and any device that syncs to the Google Health API.
 ### Why?
 
 - 🆓 **Free** — no monthly subscription like WHOOP ($30/mo) or Bevel
-- 🔒 **Private** — all data stays on your machine, no third-party servers
+- 🔒 **Private** — data is stored on your own machine; the only outside service is Google
 - 📊 **Detailed** — sleep timeline graph with hover crosshair, stage breakdown, trend charts
-- ⚡ **Fast** — cache-first loading with smart incremental sync
+- ⚡ **Fast** — pages load from a local database that syncs hourly
 - 🎨 **Beautiful** — liquid-glass UI with light/dark mode
 
 ### Keywords & Comparisons
@@ -34,87 +34,95 @@ Raw metrics are synced to a local store and turned into baseline‑relative scor
 
 ## Prerequisites
 
-Follow the official [Google Health API setup guide](https://developers.google.com/health/setup) to create your project, then:
+- Docker with Compose.
+- A Google Cloud project with the **Google Health API** enabled. Follow the official
+  [setup guide](https://developers.google.com/health/setup).
 
-1. A Google Cloud project with the **Google Health API** enabled.
-2. An **OAuth 2.0 Client ID** of type **Desktop app**. Download its JSON and save
-   it as `credentials.json` in this folder (it has an `"installed"` key).
-3. On the OAuth **Audience** page, add your Google account as a **test user**.
-4. On the **Data Access** page, add these scopes (read‑only):
+In that project:
+
+1. Create an **OAuth 2.0 Client ID** and download its JSON as `credentials.json`:
+   - for the default `localhost` address, type **Desktop app**;
+   - for your own domain, type **Web application**, with your exact redirect URL
+     (for example `https://example.com/oauth/callback`) under
+     "Authorized redirect URIs".
+2. On the OAuth **Audience** page, add your account as a user, then publish the app
+   to **Production**. In "Testing", Google expires the sign-in after **7 days**.
+3. On the **Data Access** page, add these read-only scopes:
    - `googlehealth.profile.readonly`
    - `googlehealth.activity_and_fitness.readonly`
    - `googlehealth.sleep.readonly`
    - `googlehealth.health_metrics_and_measurements.readonly`
+   - `googlehealth.settings.readonly`
+   - `googlehealth.ecg.readonly`
+   - `googlehealth.irn.readonly`
 
 ## Run
 
 ```bash
-npm install
-npm start
+mkdir -p data
+cp /path/to/credentials.json data/
+docker compose up -d --build
 ```
 
-Click **Connect with Google**. Your browser opens Google's consent screen; after
-you approve, the app captures the auth code on a temporary `localhost` redirect,
-stores tokens in `token.json`, and loads your dashboard. Subsequent launches skip
-the login and refresh the token automatically.
+Open <http://localhost:8080> and click **Connect with Google**. If the page Google
+sends you back to does not load (for example, you are browsing from another
+machine), copy its address into the connect dialog.
 
-To open DevTools: `set DEVTOOLS=1 && npm start` (Windows) or `DEVTOOLS=1 npm start`.
+Create `data/` yourself before the first start; if Docker creates it, the app
+cannot write to it. The container runs as user 1000. If yours differs, start with
+`UID=$(id -u) GID=$(id -g) docker compose up -d --build`.
+
+### Settings
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `OAUTH_REDIRECT_URI` | `http://localhost:8080/oauth/callback` | Where Google returns after sign-in |
+| `TZ` | your Google account's time zone | Time zone used to group days |
+
+To reach the dashboard from your LAN, change the port line in `compose.yml` to
+`"8080:8080"`.
+
+## Security
+
+**There is no login.** Anyone who can reach the port can read your health data and
+disconnect the account. By default only this machine can reach it. If you expose it
+through a Cloudflare Tunnel, put **Cloudflare Access** in front: a plain tunnel is
+public.
+
+`data/` holds your health database, `credentials.json` and `token.json`. It is
+git-ignored; never commit or share it.
 
 ## Appearance
 
-The UI uses a modern **liquid‑glass** (glassmorphism) style — frosted, translucent
-cards over a softly animated gradient background — with a **custom title bar**
-(`titleBarStyle: 'hidden'` + overlay) so the window controls blend into the header.
+A **liquid-glass** (glassmorphism) style with a light / dark toggle in the header.
+The choice is saved in your browser.
 
-Toggle **light / dark mode** with the 🌙 / ☀️ button in the header. The choice is
-saved (localStorage) and the native title‑bar overlay colors update to match.
+## Sync
+
+- The server syncs at startup and then hourly. **Refresh now** syncs immediately.
+- Opening the page only reads the local database.
+- The first sync fetches 90 days. Later ones fetch the last 3 days, or everything
+  since the last complete sync if that is longer ago.
+- If part of a sync fails, the rest is saved and the same period is fetched again.
 
 ## Architecture
 
-| File | Role |
+| Path | Role |
 |------|------|
-| `main.js` | Electron main process, window + IPC wiring |
-| `health-client.js` | OAuth flow, token refresh, API calls, dashboard building |
-| `insights.js` | Orchestrator: sync → persist → score → assemble; cache-first reads |
-| `sync.js` | Flattens API data into per‑day records and persists them |
-| `data-store.js` | Local JSON store (metrics, scores, journal, settings) |
-| `baselines.js` | Rolling mean/SD per metric (personal ranges) |
-| `scoring.js` | Pure scoring functions (Recovery, Sleep, Strain, Readiness) |
-| `preload.js` | Secure `contextBridge` between renderer and main |
-| `index.html` / `styles.css` / `renderer.js` | Dashboard UI (gauges, cards) |
-| `tests/` | Unit tests (`npm test`, Node's built‑in test runner) |
+| `src/server/` | HTTP server and API, scheduler, configuration |
+| `src/google/` | OAuth and Google Health API calls |
+| `src/sync/` | Chooses what to fetch and stores it |
+| `src/store/` | SQLite database |
+| `src/core/` | Scores, baselines, dates, view payloads |
+| `public/` | Dashboard page |
+| `scripts/probe.js` | Records Google response shapes, personal values replaced |
+| `tests/` | Unit tests, in matching folders |
 
-Local data lives in the OS `userData` dir under Electron, or `./data/` in tests.
-Run unit tests with `npm test`.
+Tests need Node 22.13 or newer, so run them in Docker:
 
-## Cache-first loading (stale-while-revalidate)
-
-On open, the app paints the **cached** dashboard + scores instantly from the local
-store (no network wait), shows an "Updating…" indicator, then fetches fresh data
-in the background and repaints when it arrives. If the live refresh fails, the
-cached view stays and the indicator reads "showing cached". The cache is rebuilt
-from `data-store.js` records via `insights.getCachedInsights()`.
-
-## Smart incremental sync
-
-The default view is **30 days**, and history up to **90 days** is retained locally
-for baselines and trends. Sync is incremental rather than re-fetching everything:
-
-- **First run** (empty store): a one-time full backfill of ~90 days.
-- **Subsequent refreshes**: only the **last 3 days** are re-fetched (today + a
-  2-day overlap that catches late-arriving data such as last night's sleep or an
-  evening workout), then merged into the store. A typical refresh pulls ~3 days
-  instead of 90.
-- **Gaps**: if the app hasn't been opened for a while, it fetches only from the
-  first missing day up to today.
-- **Timestamp skip**: if a sync happened within the last 3 minutes and nothing is
-  missing, the network call is skipped entirely and the view is served from the
-  store.
-
-The minimal window is computed by `insights.computeSyncWindow()` from the stored
-per-date records plus the `lastSyncAt` timestamp; the returned view is always
-assembled from the full local store, so a 30- or 90-day view stays complete even
-though only a few days were fetched.
+```bash
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim sh -c "npm install && npm test"
+```
 
 ## Scores (baseline‑relative)
 
@@ -164,13 +172,6 @@ explanation of what it means, how it’s calculated, and today’s live breakdow
 | Sleep (stages) | `sleep` | list |
 | Workouts | `exercise` | list |
 
-## Token & scope notes
+## Scope notes
 
-- In **Testing** publishing status, refresh tokens expire after **7 days**.
-  Move the app to **Production** for long‑lived refresh tokens.
-- Supporting more than 100 users requires a Google third‑party security review.
-
-## Security
-
-`credentials.json` and `token.json` contain secrets and are git‑ignored. Never
-commit them.
+- Supporting more than 100 users requires a Google third-party security review.

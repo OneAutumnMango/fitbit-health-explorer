@@ -1,0 +1,8 @@
+node_modules
+data
+.git
+docs
+tests
+credentials.json
+token.json
+session-log.md
