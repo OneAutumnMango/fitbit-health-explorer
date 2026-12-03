@@ -10,6 +10,8 @@ const { getStore } = require('../store/db');
 const { createAuth } = require('../google/auth');
 const health = require('../google/health-client');
 const { runSync } = require('../sync/sync');
+const { backfillStep, backfillProgress, backfillTarget } = require('../sync/backfill');
+const { localDate } = require('../core/dates');
 const { getCachedInsights, getTrends } = require('../core/insights');
 
 const MAX_BODY_BYTES = 10 * 1024;
@@ -53,11 +55,21 @@ function parseDays(value) {
 }
 
 function createServer({ config, store, auth, scheduler, publicDir }) {
+  function backfillStatus({ backfilling, backfillError }) {
+    const today = localDate(new Date(), config.timeZone || store.getSetting('timeZone') || 'UTC');
+    const target = backfillTarget(store, { today, startDate: config.backfillStart });
+    return {
+      ...backfillProgress(store, { target, today }), running: !!backfilling, error: backfillError || null,
+    };
+  }
+
   const gets = {
     '/api/status': () => {
-      const { running, lastError, lastFailed } = scheduler.status();
+      const state = scheduler.status();
+      const { running, lastError, lastFailed } = state;
       return {
         ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
+        backfill: backfillStatus(state), tracker: store.getSetting('tracker') ?? null,
       };
     },
     '/api/insights': (query) => ({ success: true, data: getCachedInsights(store, { days: parseDays(query.get('days')) }) }),
@@ -143,6 +155,14 @@ function main() {
       const { connected, needsReconnect } = auth.status();
       if (!connected || needsReconnect) return undefined;
       return runSync({ store, accessToken: await auth.getAccessToken(), health, timeZone: config.timeZone });
+    },
+    step: async () => {
+      const { connected, needsReconnect } = auth.status();
+      if (!connected || needsReconnect) return { remaining: false };
+      return backfillStep({
+        store, accessToken: await auth.getAccessToken(), health,
+        timeZone: config.timeZone, startDate: config.backfillStart,
+      });
     },
   });
 

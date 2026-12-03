@@ -25,3 +25,11 @@ test('Google client from the environment needs both values', () => {
   assert.deepEqual(loadConfig({ GOOGLE_CLIENT_ID: ' id ', GOOGLE_CLIENT_SECRET: 'secret' }).googleClient,
     { client_id: 'id', client_secret: 'secret' });
 });
+test('BACKFILL_START is an optional calendar date', () => {
+  assert.equal(loadConfig({}).backfillStart, null);
+  assert.equal(loadConfig({ BACKFILL_START: '' }).backfillStart, null);
+  assert.equal(loadConfig({ BACKFILL_START: '2024-02-29' }).backfillStart, '2024-02-29');
+  for (const v of ['2024', '2025-02-29', '2024-13-01', '01/02/2024', '2024-01-01T00:00:00Z']) {
+    assert.throws(() => loadConfig({ BACKFILL_START: v }), /BACKFILL_START/, v);
+  }
+});

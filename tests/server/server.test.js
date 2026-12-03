@@ -72,10 +72,12 @@ test('serves only the listed static files', async (t) => {
   }
 });
 test('status, insights and trends', async (t) => {
-  const { req, store } = await start(t);
+  const { req, store } = await start(t, { env: { BACKFILL_START: '2024-01-01' } });
   assert.deepEqual((await req('/api/status')).json(), {
     hasCredentials: true, connected: true, needsReconnect: false,
     running: false, lastSyncAt: null, lastError: null, failed: [],
+    backfill: { done: false, oldest: null, target: '2024-01-01', running: false, error: null },
+    tracker: null,
   });
   assert.deepEqual((await req('/api/insights')).json(), { success: true, data: null });
   store.upsertDailyMetric('2026-06-22', { hrv: 50 });
@@ -146,4 +148,14 @@ test('an internal error is a 500 and the server keeps serving', async (t) => {
   assert.equal(r.json().success, false);
   assert.doesNotMatch(r.text, /secret/);
   assert.equal((await req('/api/status')).status, 200);
+});
+test('status reports backfill and the tracker', async (t) => {
+  const { req, store } = await start(t, {
+    scheduler: { status: () => ({ running: false, lastError: null, lastFailed: [], backfilling: true, backfillError: 'boom' }) },
+  });
+  store.setSetting('profile', { memberSince: '2020-03-04' });
+  store.setSetting('tracker', { name: 'Charge 6', batteryLevel: 80 });
+  const status = (await req('/api/status')).json();
+  assert.deepEqual(status.backfill, { done: false, oldest: null, target: '2020-03-04', running: true, error: 'boom' });
+  assert.deepEqual(status.tracker, { name: 'Charge 6', batteryLevel: 80 });
 });

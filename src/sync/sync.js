@@ -136,14 +136,17 @@ async function attempt(name, errors, task) {
   }
 }
 
+// Merge rows that carry a `date` into the daily records.
+function mergeDaily(store, rows) {
+  store.upsertManyDailyMetrics(Object.fromEntries(rows.map(({ date, ...fields }) => [date, fields])));
+}
+
 // The data types outside the dashboard, over the dates [from, tomorrow).
 async function syncExtras({ store, fetchers, from, today, errors }) {
   const tomorrow = addDays(today, 1);
-  const mergeDaily = (rows) => store.upsertManyDailyMetrics(
-    Object.fromEntries(rows.map(({ date, ...fields }) => [date, fields])));
   const tasks = {
-    totals: async () => mergeDaily(await fetchers.totals(from, tomorrow)),
-    skinTemperature: async () => mergeDaily(await fetchers.skinTemperature(from, tomorrow)),
+    totals: async () => mergeDaily(store, await fetchers.totals(from, tomorrow)),
+    skinTemperature: async () => mergeDaily(store, await fetchers.skinTemperature(from, tomorrow)),
     workouts: async () => store.upsertWorkouts(await fetchers.workouts(from, tomorrow)),
     body: async () => store.upsertBody(await fetchers.body(addDays(today, -89), tomorrow)),
     ecg: async () => store.upsertEcg(await fetchers.ecg(from)),
@@ -241,4 +244,4 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }
 
-module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, isPermanent };
+module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, mergeDaily, isPermanent };

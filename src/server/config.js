@@ -20,6 +20,16 @@ function parseTimeZone(value) {
   return value;
 }
 
+function parseDate(value) {
+  if (!value) return null;
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
+  // Parsing rolls 2025-02-29 over into March, so compare the round trip.
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) {
+    throw new Error(`BACKFILL_START must be a date as YYYY-MM-DD: ${value}`);
+  }
+  return value;
+}
+
 // The OAuth client, if both variables are set; otherwise credentials.json is used.
 function parseGoogleClient(env) {
   const client_id = env.GOOGLE_CLIENT_ID?.trim();
@@ -37,6 +47,7 @@ function loadConfig(env = process.env) {
     googleClient: parseGoogleClient(env),
     callbackPath: parseRedirect(redirectUri).pathname,
     timeZone: parseTimeZone(env.TZ),
+    backfillStart: parseDate(env.BACKFILL_START),
   };
 }
 

@@ -204,16 +204,24 @@ function computeAndSaveScores(store, date) {
   return scores;
 }
 
+// Compute+save scores for the dates in [from, to] that have metrics, oldest
+// first. One transaction: a commit per day would block the server far longer.
+function recomputeRange(store, from, to) {
+  const dates = store.getMetricsRange(from, to).map((m) => m.date);
+  let n = 0;
+  store._transaction(() => {
+    for (const d of dates) { if (computeAndSaveScores(store, d)) n++; }
+  });
+  return n;
+}
+
 // Compute+save scores for every date that has metrics (used after a sync).
 function recomputeAll(store) {
-  const dates = store.getAllMetrics().map((m) => m.date);
-  let n = 0;
-  for (const d of dates) { if (computeAndSaveScores(store, d)) n++; }
-  return n;
+  return recomputeRange(store);
 }
 
 module.exports = {
   recoveryScore, sleepScore, strainScore, readinessScore, bioAgeScore,
-  scoreDay, computeAndSaveScores, recomputeAll,
+  scoreDay, computeAndSaveScores, recomputeRange, recomputeAll,
   normalCDF, clamp, DEFAULT_RECOVERY_WEIGHTS, DEFAULT_BIO_AGE_WEIGHTS,
 };

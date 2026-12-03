@@ -1,0 +1,177 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { DataStore } = require('../../src/store/db');
+const { backfillStep, backfillProgress, backfillTarget } = require('../../src/sync/backfill');
+
+const NOW = new Date('2026-06-22T12:00:00Z');
+const freshStore = () => new DataStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-bf-')) }).init();
+const refusal = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+// A fake Google client. `fail[name]` is a status (or 'network') for that type.
+function fakeHealth(fail = {}) {
+  const calls = [];
+  const check = (name) => {
+    if (!(name in fail)) return;
+    throw fail[name] === 'network' ? new Error('socket hang up') : refusal(fail[name]);
+  };
+  const metric = (name, value) => (name in fail
+    ? { error: 'refused', status: fail[name] === 'network' ? undefined : fail[name] }
+    : value);
+  const fetcher = (name, result) => async (...args) => { calls.push([name, ...args]); check(name); return result(...args); };
+  const health = {
+    calls,
+    fail,
+    getDashboard: async ({ start, end }) => {
+      calls.push(['dashboard', start, end]);
+      return {
+        profile: { age: 34 },
+        recovery: {
+          restingHeartRate: metric('restingHeartRate', { series: [{ date: start, value: 60 }] }),
+          hrv: metric('hrv', { series: [] }),
+        },
+        activity: { steps: metric('stepsDaily', { series: [] }) },
+        sleep: metric('sleep', {
+          sessions: [{ start: `${start}T00:00:00Z`, end: `${start}T07:00:00Z`, durationMin: 420, asleepMin: 400, stages: {}, main: true }],
+        }),
+        exercise: { workouts: [] },
+      };
+    },
+    createFetchers: () => ({
+      totals: fetcher('totals', (from) => [{ date: from, distanceM: 5 }]),
+      skinTemperature: fetcher('skinTemperature', () => []),
+      workouts: fetcher('workouts', (from) => [{ id: `w-${from}`, start: `${from}T10:00:00Z` }]),
+      body: fetcher('body', () => []),
+      ecg: fetcher('ecg', () => []),
+      heartRate: fetcher('heartRate', (from) => [{ minute: `${from.slice(0, 16)}Z`, avg: 60, min: 60, max: 60, n: 1 }]),
+      steps: fetcher('steps', () => []),
+      spo2: fetcher('spo2', () => []),
+    }),
+  };
+  return health;
+}
+
+const step = (store, health, extra = {}) => backfillStep({
+  store, health, accessToken: 't', timeZone: 'UTC', now: NOW, startDate: '2026-04-01', ...extra,
+});
+const cursors = (store) => store.getSyncState().backfill;
+async function drain(store, health, extra) {
+  let n = 0;
+  while ((await step(store, health, extra)).remaining) assert.ok(++n < 1000, 'no end');
+}
+
+test('target: startDate, else memberSince, else 90 days', () => {
+  const s = freshStore();
+  assert.equal(backfillTarget(s, { today: '2026-06-22' }), '2026-03-25');
+  s.setSetting('profile', { memberSince: '2020-01-05' });
+  assert.equal(backfillTarget(s, { today: '2026-06-22' }), '2020-01-05');
+  assert.equal(backfillTarget(s, { today: '2026-06-22', startDate: '2024-02-02' }), '2024-02-02');
+});
+
+test('first step is the newest 30 days of daily data', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  assert.deepEqual(await step(s, h), { remaining: true });
+  assert.deepEqual(h.calls[0], ['dashboard', '2026-05-24', '2026-06-23']);
+  assert.deepEqual(h.calls.find((c) => c[0] === 'workouts'), ['workouts', '2026-05-24', '2026-06-23']);
+  assert.equal(h.calls.some((c) => c[0] === 'ecg'), false);
+  assert.equal(cursors(s).daily.cursor, '2026-05-24');
+  const d = s.getDailyMetric('2026-05-24');
+  assert.equal(d.restingHr, 60);
+  assert.equal(d.distanceM, 5);
+  assert.equal(d.sleepDurationMin, 420);
+  assert.ok(s.getScores('2026-05-24'));
+});
+
+test('then one local day at a time for each intraday stream, newest first', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  for (let i = 0; i < 4; i++) await step(s, h, { timeZone: 'Europe/London' });
+  assert.deepEqual(h.calls.find((c) => c[0] === 'heartRate'), ['heartRate', '2026-06-21T23:00:00.000Z', NOW.toISOString()]);
+  assert.deepEqual([cursors(s).hr.cursor, cursors(s).steps.cursor, cursors(s).spo2.cursor], ['2026-06-22', '2026-06-22', '2026-06-22']);
+  await step(s, h, { timeZone: 'Europe/London' });
+  assert.deepEqual(h.calls.at(-1), ['heartRate', '2026-06-20T23:00:00.000Z', '2026-06-21T23:00:00.000Z']);
+  assert.equal(s.getHrMinutes('2026-06-20T23:00:00Z', '2026-06-21T23:00:00Z').length, 1);
+});
+
+test('runs down to the target, fetches ECG once, and a lower target resumes downward', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  await drain(s, h);
+  for (const name of ['daily', 'hr', 'steps', 'spo2']) assert.equal(cursors(s)[name].cursor, '2026-04-01', name);
+  assert.deepEqual(h.calls.filter((c) => c[0] === 'ecg'), [['ecg', '2026-04-01']]);
+  assert.deepEqual(backfillProgress(s, { target: '2026-04-01', today: '2026-06-22' }),
+    { done: true, oldest: '2026-04-01', target: '2026-04-01' });
+  const before = h.calls.length;
+  assert.deepEqual(await step(s, h), { remaining: false });
+  assert.equal(h.calls.length, before);
+
+  assert.equal(backfillProgress(s, { target: '2026-03-30', today: '2026-06-22' }).done, false);
+  await drain(s, h, { startDate: '2026-03-30' });
+  assert.deepEqual(h.calls[before], ['dashboard', '2026-03-30', '2026-04-01']);
+  assert.equal(cursors(s).spo2.cursor, '2026-03-30');
+});
+
+test('progress before anything is done', () => {
+  assert.deepEqual(backfillProgress(freshStore(), { target: '2026-04-01', today: '2026-06-22' }),
+    { done: false, oldest: null, target: '2026-04-01' });
+});
+
+test('a transient error throws and leaves the cursor; a restart resumes', async () => {
+  for (const fail of [{ hrv: 500 }, { sleep: 'network' }, { totals: 429 }, { workouts: 'network' }]) {
+    const s = freshStore();
+    await assert.rejects(step(s, fakeHealth(fail)), JSON.stringify(fail));
+    assert.equal(cursors(s)?.daily?.cursor, undefined);
+    const h = fakeHealth();
+    await step(s, h);
+    assert.deepEqual(h.calls[0], ['dashboard', '2026-05-24', '2026-06-23']);
+  }
+  const s = freshStore();
+  const h = fakeHealth();
+  await step(s, h);
+  h.fail.heartRate = 503;
+  await assert.rejects(step(s, h), /503/);
+  assert.equal(cursors(s).hr, undefined);
+});
+
+test('a refused optional type is skipped', async () => {
+  const s = freshStore();
+  await step(s, fakeHealth({ hrv: 403, totals: 404, workouts: 400 }));
+  assert.equal(cursors(s).daily.cursor, '2026-05-24');
+  assert.equal(cursors(s).daily.refused, undefined);
+});
+
+test('a refused stream is marked and tried again on a later day only', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ spo2: 403 });
+  await drain(s, h);
+  assert.equal(h.calls.filter((c) => c[0] === 'spo2').length, 1);
+  assert.equal(cursors(s).spo2.refused, '2026-06-22');
+  assert.equal(cursors(s).hr.cursor, '2026-04-01');
+  assert.equal(backfillProgress(s, { target: '2026-04-01', today: '2026-06-22' }).done, false);
+  assert.equal(backfillProgress(s, { target: '2026-04-01', today: '2026-06-22' }).oldest, '2026-04-01');
+
+  delete h.fail.spo2;
+  await drain(s, h, { now: new Date('2026-06-23T12:00:00Z') });
+  assert.equal(cursors(s).spo2.cursor, '2026-04-01');
+  assert.equal(cursors(s).spo2.refused, undefined);
+});
+
+test('the daily stream is refused only when every type in it is', async () => {
+  const s = freshStore();
+  const all = Object.fromEntries(['restingHeartRate', 'hrv', 'stepsDaily', 'sleep', 'totals', 'skinTemperature', 'workouts', 'body'].map((n) => [n, 403]));
+  await step(s, fakeHealth(all));
+  assert.deepEqual(cursors(s).daily, { cursor: '2026-06-23', refused: '2026-06-22' });
+});
+
+test('rescores only the days a chunk can affect', async () => {
+  const s = freshStore();
+  // The chunk ends 2026-06-22, so it can affect scores up to 60 days later.
+  for (const date of ['2026-04-20', '2026-06-01', '2026-08-30']) s.upsertDailyMetric(date, { steps: 100 });
+  await step(s, fakeHealth());
+  assert.equal(s.getScores('2026-04-20'), null);
+  assert.ok(s.getScores('2026-06-01'));
+  assert.equal(s.getScores('2026-08-30'), null);
+});

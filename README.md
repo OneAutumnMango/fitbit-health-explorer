@@ -85,6 +85,7 @@ cannot write to it. The container runs as user 1000. If yours differs, start wit
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Your OAuth client |
 | `OAUTH_REDIRECT_URI` | `http://localhost:8080/oauth/callback` | Where Google returns after sign-in |
 | `TZ` | your Google account's time zone | Time zone used to group days |
+| `BACKFILL_START` | your membership start date, else 90 days ago | Oldest date (`YYYY-MM-DD`) of history to fetch |
 
 To reach the dashboard from your LAN, change the port line in `compose.yml` to
 `"8080:8080"`.
@@ -111,6 +112,9 @@ The choice is saved in your browser.
 - The first sync fetches 90 days. Later ones fetch the last 3 days, or everything
   since the last complete sync if that is longer ago.
 - If part of a sync fails, the rest is saved and the same period is fetched again.
+- After a sync, older history is fetched in small steps, newest first, down to
+  `BACKFILL_START`. Years of history can take hours. A restart resumes where it
+  stopped, and an error pauses it until the next sync.
 
 ## Architecture
 
