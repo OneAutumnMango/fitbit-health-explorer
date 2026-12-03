@@ -1,142 +1,26 @@
-// health-client.js — Google Health API client for the main process.
-// Handles OAuth 2.0 (desktop/loopback flow), token persistence/refresh,
-// raw API calls, and building a Whoop-style dashboard from real data.
-const fs = require('fs');
-const path = require('path');
-const http = require('http');
+// health-client.js — Google Health API calls and response shaping. The caller
+// supplies the access token; OAuth lives in auth.js.
 const https = require('https');
-const url = require('url');
-// `shell` is only needed for the interactive first-login browser open.
-// Lazy/guarded so the module can be exercised headlessly in tests.
-let shell;
-try { ({ shell } = require('electron')); } catch { shell = { openExternal: () => {} }; }
-const { OAuth2Client } = require('google-auth-library');
-
-const CREDENTIALS_PATH = path.join(__dirname, 'credentials.json');
-const TOKEN_PATH = path.join(__dirname, 'token.json');
+const { localDate } = require('./dates');
+const { addDays } = require('./baselines');
 
 // Read-only scopes covering the metrics this dashboard reads.
 const SCOPES = [
-  'https://www.googleapis.com/auth/googlehealth.profile.readonly',
-  'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly',
-  'https://www.googleapis.com/auth/googlehealth.sleep.readonly',
-  'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly',
-];
+  'profile', 'activity_and_fitness', 'sleep', 'health_metrics_and_measurements',
+  'settings', 'ecg', 'irn',
+].map((name) => `https://www.googleapis.com/auth/googlehealth.${name}.readonly`);
 
 function log(...args) {
   console.log(`[health ${new Date().toISOString()}]`, ...args);
 }
 
 // ---------------------------------------------------------------------------
-// OAuth
-// ---------------------------------------------------------------------------
-
-function getFreePort() {
-  return new Promise((resolve) => {
-    const srv = http.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const port = srv.address().port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-function readCredentials() {
-  const creds = JSON.parse(fs.readFileSync(CREDENTIALS_PATH));
-  // Desktop app credentials are under "installed"; web under "web".
-  return creds.installed || creds.web;
-}
-
-function loadToken() {
-  if (!fs.existsSync(TOKEN_PATH)) return null;
-  return JSON.parse(fs.readFileSync(TOKEN_PATH));
-}
-
-function saveToken(token) {
-  fs.writeFileSync(TOKEN_PATH, JSON.stringify(token, null, 2));
-}
-
-function isLoggedIn() {
-  return fs.existsSync(TOKEN_PATH);
-}
-
-function logout() {
-  if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
-}
-
-// Returns an authenticated OAuth2Client, refreshing or running consent as needed.
-async function getAuthClient() {
-  const { client_id, client_secret } = readCredentials();
-  const existing = loadToken();
-
-  // For refresh we don't need a redirect server.
-  if (existing) {
-    const client = new OAuth2Client(client_id, client_secret, 'http://localhost');
-    client.setCredentials(existing);
-    // google-auth-library auto-refreshes on demand, but refresh proactively if expired.
-    if (!existing.expiry_date || existing.expiry_date < Date.now() + 60_000) {
-      log('Access token expired/near-expiry, refreshing…');
-      const { credentials } = await client.refreshAccessToken();
-      saveToken(credentials);
-      client.setCredentials(credentials);
-    }
-    return client;
-  }
-
-  // First-time consent via loopback redirect.
-  const port = await getFreePort();
-  const redirectUri = `http://localhost:${port}`;
-  const client = new OAuth2Client(client_id, client_secret, redirectUri);
-  const authUrl = client.generateAuthUrl({
-    access_type: 'offline',
-    scope: SCOPES,
-    prompt: 'select_account consent',
-  });
-  log('Opening consent screen, redirect port', port);
-  const code = await waitForAuthCode(port, authUrl);
-  log('Got auth code, exchanging for tokens…');
-  const { tokens } = await client.getToken(code);
-  saveToken(tokens);
-  log('Tokens saved. refresh_token present:', !!tokens.refresh_token);
-  client.setCredentials(tokens);
-  return client;
-}
-
-function waitForAuthCode(port, authUrl) {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      const q = url.parse(req.url, true).query;
-      if (q.code) {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(`<html><body style="font-family:sans-serif;text-align:center;padding:60px;background:#0f1117;color:#eee">
-          <h2>✅ Authentication successful</h2><p>You can close this tab and return to the app.</p></body></html>`);
-        server.close();
-        resolve(q.code);
-      } else if (q.error) {
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end(`<html><body><h2>❌ ${q.error}</h2></body></html>`);
-        server.close();
-        reject(new Error(q.error));
-      }
-    });
-    server.on('error', reject);
-    server.listen(port, '127.0.0.1', () => shell.openExternal(authUrl));
-  });
-}
-
-async function login() {
-  const client = await getAuthClient();
-  const t = client.credentials;
-  return {
-    hasRefreshToken: !!t.refresh_token,
-    expiresAt: t.expiry_date ? new Date(t.expiry_date).toISOString() : null,
-    scopes: (t.scope || '').split(' ').filter(Boolean),
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Raw API
 // ---------------------------------------------------------------------------
+
+function httpError(message, status) {
+  return Object.assign(new Error(message), { status });
+}
 
 function request(accessToken, method, apiPath, body) {
   return new Promise((resolve, reject) => {
@@ -151,9 +35,9 @@ function request(accessToken, method, apiPath, body) {
         res.on('end', () => {
           let parsed;
           try { parsed = data ? JSON.parse(data) : {}; }
-          catch { return reject(new Error(`Invalid JSON (HTTP ${res.statusCode}): ${data.slice(0, 120)}`)); }
+          catch { return reject(httpError(`Invalid JSON (HTTP ${res.statusCode})`, res.statusCode)); }
           if (res.statusCode >= 400) {
-            reject(new Error(parsed.error?.message || `HTTP ${res.statusCode}`));
+            reject(httpError(parsed.error?.message || `HTTP ${res.statusCode}`, res.statusCode));
           } else {
             resolve(parsed);
           }
@@ -167,37 +51,36 @@ function request(accessToken, method, apiPath, body) {
 }
 
 // list method: GET /v4/users/me/dataTypes/{kebab}/dataPoints
-async function listDataPoints(accessToken, dataType, { pageSize = 10, filter } = {}) {
+async function listDataPoints(call, dataType, { pageSize = 10, filter } = {}) {
   let p = `/v4/users/me/dataTypes/${dataType}/dataPoints?pageSize=${pageSize}`;
   if (filter) p += `&filter=${encodeURIComponent(filter)}`;
-  const res = await request(accessToken, 'GET', p);
+  const res = await call('GET', p);
   return res.dataPoints || [];
 }
 
 // dailyRollUp: POST /v4/users/me/dataTypes/{kebab}/dataPoints:dailyRollUp
-async function dailyRollUp(accessToken, dataType, startDate, endDate, windowSizeDays = 1) {
+async function dailyRollUp(call, dataType, startDate, endDate, windowSizeDays = 1) {
   const body = {
     range: { start: { date: startDate }, end: { date: endDate } },
     windowSizeDays,
   };
-  const res = await request(
-    accessToken, 'POST',
+  const res = await call(
+    'POST',
     `/v4/users/me/dataTypes/${dataType}/dataPoints:dailyRollUp`, body
   );
   return res.rollupDataPoints || [];
 }
 
 // Some data types (notably heart-rate) reject dailyRollUp ranges longer than
-// ~2 weeks. Split [startJs, endJs) into <=maxDays windows and concatenate so
+// ~2 weeks. Split [startDate, endDate) into <=maxDays windows and concatenate so
 // callers can request arbitrary ranges (e.g. 30/90-day views, history backfill).
-async function dailyRollUpRange(accessToken, dataType, startJs, endJs, maxDays = 14) {
+async function dailyRollUpRange(call, dataType, startDate, endDate, maxDays = 14) {
   const all = [];
-  let cursor = new Date(startJs);
-  while (cursor < endJs) {
-    let chunkEnd = new Date(cursor.getTime() + maxDays * 86400000);
-    if (chunkEnd > endJs) chunkEnd = endJs;
-    const pts = await dailyRollUp(accessToken, dataType, toCivilDate(cursor), toCivilDate(chunkEnd));
-    all.push(...pts);
+  let cursor = startDate;
+  while (cursor < endDate) {
+    let chunkEnd = addDays(cursor, maxDays);
+    if (chunkEnd > endDate) chunkEnd = endDate;
+    all.push(...await dailyRollUp(call, dataType, toCivilDate(cursor), toCivilDate(chunkEnd)));
     cursor = chunkEnd;
   }
   return all;
@@ -207,8 +90,9 @@ async function dailyRollUpRange(accessToken, dataType, startJs, endJs, maxDays =
 // Dashboard
 // ---------------------------------------------------------------------------
 
-function toCivilDate(d) {
-  return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+function toCivilDate(iso) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return { year, month, day };
 }
 
 function civilToISO(c) {
@@ -227,34 +111,46 @@ async function safe(label, promise) {
   catch (e) { log(`metric "${label}" failed: ${e.message}`); return { ok: false, error: e.message }; }
 }
 
-// Builds the full dashboard for the last `days` days ending today.
-async function getDashboard({ days = 7 } = {}) {
-  const client = await getAuthClient();
-  const at = client.credentials.access_token;
+// The user's time zone from their account settings, or null.
+async function getTimeZone({ accessToken, request: send = request }) {
+  try {
+    const { timeZone } = await send(accessToken, 'GET', '/v4/users/me/settings');
+    if (!timeZone) return null;
+    localDate(new Date(), timeZone); // throws on an unknown zone
+    return timeZone;
+  } catch (e) {
+    log(`time zone unavailable: ${e.message}`);
+    return null;
+  }
+}
 
-  const today = new Date();
-  const start = new Date(today.getTime() - days * 86400000);
+// Builds the full dashboard for the `days` calendar dates ending local today.
+async function getDashboard({ days = 7, accessToken, timeZone = 'UTC', now = new Date(), request: send = request }) {
+  const call = (method, apiPath, body) => send(accessToken, method, apiPath, body);
+  const today = localDate(now, timeZone);
+  const start = addDays(today, -(days - 1));
+  const end = addDays(today, 1); // roll-up range end is exclusive
 
   const [
     profile, restingHr, hrv, spo2, respRate,
     steps, activeEnergy, heartRate, azm,
     sleep, exercise,
   ] = await Promise.all([
-    safe('profile', request(at, 'GET', '/v4/users/me/profile')),
-    safe('restingHeartRate', listDataPoints(at, 'daily-resting-heart-rate', { pageSize: days })),
-    safe('hrv', listDataPoints(at, 'daily-heart-rate-variability', { pageSize: days })),
-    safe('spo2', listDataPoints(at, 'daily-oxygen-saturation', { pageSize: days })),
-    safe('respiratoryRate', listDataPoints(at, 'daily-respiratory-rate', { pageSize: days })),
-    safe('steps', dailyRollUpRange(at, 'steps', start, today)),
-    safe('activeEnergy', dailyRollUpRange(at, 'active-energy-burned', start, today)),
-    safe('heartRate', dailyRollUpRange(at, 'heart-rate', start, today)),
-    safe('azm', dailyRollUpRange(at, 'active-zone-minutes', start, today)),
-    safe('sleep', listDataPoints(at, 'sleep', { pageSize: days })),
-    safe('exercise', listDataPoints(at, 'exercise', { pageSize: 10 })),
+    safe('profile', call('GET', '/v4/users/me/profile')),
+    safe('restingHeartRate', listDataPoints(call, 'daily-resting-heart-rate', { pageSize: days })),
+    safe('hrv', listDataPoints(call, 'daily-heart-rate-variability', { pageSize: days })),
+    safe('spo2', listDataPoints(call, 'daily-oxygen-saturation', { pageSize: days })),
+    safe('respiratoryRate', listDataPoints(call, 'daily-respiratory-rate', { pageSize: days })),
+    safe('steps', dailyRollUpRange(call, 'steps', start, end)),
+    safe('activeEnergy', dailyRollUpRange(call, 'active-energy-burned', start, end)),
+    safe('heartRate', dailyRollUpRange(call, 'heart-rate', start, end)),
+    safe('azm', dailyRollUpRange(call, 'active-zone-minutes', start, end)),
+    safe('sleep', listDataPoints(call, 'sleep', { pageSize: Math.max(days * 3, 10) })),
+    safe('exercise', listDataPoints(call, 'exercise', { pageSize: 10 })),
   ]);
 
   return {
-    meta: { days, generatedAt: new Date().toISOString() },
+    meta: { days, generatedAt: now.toISOString() },
     profile: shapeProfile(profile),
     recovery: {
       restingHeartRate: shapeDailySeries(restingHr, 'dailyRestingHeartRate', (v) => Number(v.beatsPerMinute), 'bpm'),
@@ -415,4 +311,4 @@ function shapeExercise(r) {
   return { workouts };
 }
 
-module.exports = { login, logout, isLoggedIn, getDashboard, SCOPES };
+module.exports = { getDashboard, getTimeZone, request, SCOPES };
