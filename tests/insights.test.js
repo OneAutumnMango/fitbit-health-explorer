@@ -4,8 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { DataStore } = require('../db');
-const { addDays, todayISO } = require('../baselines');
-const { buildDashboardFromStore, refreshCachedScoresIfNeeded, computeSyncWindow } = require('../insights');
+const { addDays } = require('../baselines');
+const { buildDashboardFromStore, refreshCachedScoresIfNeeded, getCachedInsights, getTrends } = require('../insights');
 
 function freshStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-cache-'));
@@ -77,45 +77,11 @@ test('refreshCachedScoresIfNeeded computes missing cached scores including bio a
   assert.ok(latest.detail && latest.detail.bioAge);
 });
 
-// ---- incremental sync window ----
-function seedDates(store, fromIso, count) {
-  for (let i = 0; i < count; i++) {
-    store.upsertDailyMetric(addDays(fromIso, -i), { steps: 1000 + i });
-  }
-}
-
-test('computeSyncWindow: empty store → full backfill', () => {
+test('getCachedInsights and getTrends read the given store', () => {
   const s = freshStore();
-  const w = computeSyncWindow(s);
-  assert.equal(w.isBackfill, true);
-  assert.equal(w.days, 90);
-  assert.equal(w.fetchStart, addDays(todayISO(), -89));
-  assert.equal(w.earliestMissing, addDays(todayISO(), -89));
-});
-
-test('computeSyncWindow: all present incl today → overlap only', () => {
-  const s = freshStore();
-  seedDates(s, todayISO(), 90); // today back 90 days
-  const w = computeSyncWindow(s);
-  assert.equal(w.earliestMissing, null);
-  assert.equal(w.days, 3); // OVERLAP_DAYS
-  assert.equal(w.fetchStart, addDays(todayISO(), -2));
-});
-
-test('computeSyncWindow: missing today → fetches overlap covering today', () => {
-  const s = freshStore();
-  seedDates(s, addDays(todayISO(), -1), 90); // yesterday back, today missing
-  const w = computeSyncWindow(s);
-  assert.equal(w.earliestMissing, todayISO());
-  assert.equal(w.fetchStart, addDays(todayISO(), -2));
-  assert.equal(w.days, 3);
-});
-
-test('computeSyncWindow: multi-day gap fetches from first missing day', () => {
-  const s = freshStore();
-  seedDates(s, addDays(todayISO(), -5), 90); // have up to today-5; today-4..today missing
-  const w = computeSyncWindow(s);
-  assert.equal(w.earliestMissing, addDays(todayISO(), -4));
-  assert.equal(w.fetchStart, addDays(todayISO(), -4));
-  assert.equal(w.days, 5);
+  assert.equal(getCachedInsights(s), null);
+  assert.deepEqual(getTrends(s).metrics, []);
+  seed(s);
+  assert.equal(getCachedInsights(s, { days: 3 }).dashboard.recovery.hrv.series.length, 3);
+  assert.equal(getTrends(s, { days: 3 }).metrics.length, 3);
 });
