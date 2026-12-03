@@ -3,6 +3,11 @@
 const https = require('https');
 const { localDate } = require('../core/dates');
 const { addDays } = require('../core/baselines');
+const parsers = require('./parsers');
+
+const { civilToISO, isoDate, durationMinutes } = parsers;
+const WEARABLES = 'users/me/dataSourceFamilies/google-wearables';
+const MAX_RETRY_WAIT_S = 60;
 
 // Read-only scopes covering the metrics this dashboard reads.
 const SCOPES = [
@@ -37,7 +42,10 @@ function request(accessToken, method, apiPath, body) {
           try { parsed = data ? JSON.parse(data) : {}; }
           catch { return reject(httpError(`Invalid JSON (HTTP ${res.statusCode})`, res.statusCode)); }
           if (res.statusCode >= 400) {
-            reject(httpError(parsed.error?.message || `HTTP ${res.statusCode}`, res.statusCode));
+            const error = httpError(parsed.error?.message || `HTTP ${res.statusCode}`, res.statusCode);
+            const retryAfter = Number(res.headers['retry-after']);
+            if (retryAfter > 0) error.retryAfter = retryAfter;
+            reject(error);
           } else {
             resolve(parsed);
           }
@@ -52,13 +60,46 @@ function request(accessToken, method, apiPath, body) {
   });
 }
 
+// Retry rate limits, server errors and network failures up to 3 times. Every
+// call here only reads, so repeating one is safe.
+function withRetry(send, { retries = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  return async (...args) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await send(...args); }
+      catch (e) {
+        const transient = !e.status || e.status === 429 || e.status >= 500;
+        if (!transient || attempt >= retries || e.retryAfter > MAX_RETRY_WAIT_S) throw e;
+        await sleep(e.retryAfter ? e.retryAfter * 1000 : 1000 * 2 ** attempt);
+      }
+    }
+  };
+}
+const retryingRequest = withRetry(request);
+
 // list method: GET /v4/users/me/dataTypes/{kebab}/dataPoints
-async function listDataPoints(call, dataType, { pageSize = 10, filter } = {}) {
+async function listPage(call, dataType, { pageSize = 10, filter, family, pageToken } = {}) {
   let p = `/v4/users/me/dataTypes/${dataType}/dataPoints?pageSize=${pageSize}`;
   if (filter) p += `&filter=${encodeURIComponent(filter)}`;
+  if (family) p += `&dataSourceFamily=${encodeURIComponent(family)}`;
+  if (pageToken) p += `&pageToken=${encodeURIComponent(pageToken)}`;
   const res = await call('GET', p);
-  return res.dataPoints || [];
+  return { points: res.dataPoints || [], next: res.nextPageToken };
 }
+
+// Every page of a list.
+async function listAll(call, dataType, options = {}) {
+  const all = [];
+  let pageToken;
+  do {
+    const page = await listPage(call, dataType, { ...options, pageToken });
+    all.push(...page.points);
+    pageToken = page.next;
+  } while (pageToken);
+  return all;
+}
+
+// `field >= from AND field < to`
+const between = (field, from, to) => `${field} >= "${from}" AND ${field} < "${to}"`;
 
 // dailyRollUp: POST /v4/users/me/dataTypes/{kebab}/dataPoints:dailyRollUp
 async function dailyRollUp(call, dataType, startDate, endDate, windowSizeDays = 1) {
@@ -66,11 +107,18 @@ async function dailyRollUp(call, dataType, startDate, endDate, windowSizeDays = 
     range: { start: { date: startDate }, end: { date: endDate } },
     windowSizeDays,
   };
-  const res = await call(
-    'POST',
-    `/v4/users/me/dataTypes/${dataType}/dataPoints:dailyRollUp`, body
-  );
-  return res.rollupDataPoints || [];
+  const all = [];
+  let pageToken;
+  do {
+    const res = await call(
+      'POST',
+      `/v4/users/me/dataTypes/${dataType}/dataPoints:dailyRollUp`,
+      pageToken ? { ...body, pageToken } : body,
+    );
+    all.push(...(res.rollupDataPoints || []));
+    pageToken = res.nextPageToken;
+  } while (pageToken);
+  return all;
 }
 
 // Some data types (notably heart-rate) reject dailyRollUp ranges longer than
@@ -97,24 +145,17 @@ function toCivilDate(iso) {
   return { year, month, day };
 }
 
-function civilToISO(c) {
-  if (!c || !c.date) return null;
-  const { year, month, day } = c.date;
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function dateObjToISO(d) {
-  if (!d) return null;
-  return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
-}
-
 async function safe(label, promise) {
   try { return { ok: true, value: await promise }; }
-  catch (e) { log(`metric "${label}" failed: ${e.message}`); return { ok: false, error: e.message }; }
+  catch (e) {
+    log(`metric "${label}" failed: ${e.message}`);
+    return { ok: false, error: e.message, status: e.status };
+  }
 }
+const failure = (r) => ({ error: r.error, status: r.status });
 
 // The user's time zone from their account settings, or null.
-async function getTimeZone({ accessToken, request: send = request }) {
+async function getTimeZone({ accessToken, request: send = retryingRequest }) {
   try {
     const { timeZone } = await send(accessToken, 'GET', '/v4/users/me/settings');
     if (!timeZone) return null;
@@ -126,12 +167,20 @@ async function getTimeZone({ accessToken, request: send = request }) {
   }
 }
 
-// Builds the full dashboard for the `days` calendar dates ending local today.
-async function getDashboard({ days = 7, accessToken, timeZone = 'UTC', now = new Date(), request: send = request }) {
+// Builds the full dashboard for the `days` calendar dates ending local today, or
+// for the dates [start, end) when those are given.
+async function getDashboard({
+  days = 7, start, end, accessToken, timeZone = 'UTC', now = new Date(), request: send = retryingRequest,
+}) {
   const call = (method, apiPath, body) => send(accessToken, method, apiPath, body);
-  const today = localDate(now, timeZone);
-  const start = addDays(today, -(days - 1));
-  const end = addDays(today, 1); // roll-up range end is exclusive
+  if (!start) {
+    const today = localDate(now, timeZone);
+    start = addDays(today, -(days - 1));
+    end = addDays(today, 1); // range ends are exclusive
+  }
+  const daily = (type) => listAll(call, type, {
+    pageSize: 1000, filter: between(`${type.replaceAll('-', '_')}.date`, start, end),
+  });
 
   const [
     profile, restingHr, hrv, spo2, respRate,
@@ -139,16 +188,16 @@ async function getDashboard({ days = 7, accessToken, timeZone = 'UTC', now = new
     sleep, exercise,
   ] = await Promise.all([
     safe('profile', call('GET', '/v4/users/me/profile')),
-    safe('restingHeartRate', listDataPoints(call, 'daily-resting-heart-rate', { pageSize: days })),
-    safe('hrv', listDataPoints(call, 'daily-heart-rate-variability', { pageSize: days })),
-    safe('spo2', listDataPoints(call, 'daily-oxygen-saturation', { pageSize: days })),
-    safe('respiratoryRate', listDataPoints(call, 'daily-respiratory-rate', { pageSize: days })),
+    safe('restingHeartRate', daily('daily-resting-heart-rate')),
+    safe('hrv', daily('daily-heart-rate-variability')),
+    safe('spo2', daily('daily-oxygen-saturation')),
+    safe('respiratoryRate', daily('daily-respiratory-rate')),
     safe('steps', dailyRollUpRange(call, 'steps', start, end)),
     safe('activeEnergy', dailyRollUpRange(call, 'active-energy-burned', start, end)),
     safe('heartRate', dailyRollUpRange(call, 'heart-rate', start, end)),
     safe('azm', dailyRollUpRange(call, 'active-zone-minutes', start, end)),
-    safe('sleep', listDataPoints(call, 'sleep', { pageSize: Math.max(days * 3, 10) })),
-    safe('exercise', listDataPoints(call, 'exercise', { pageSize: 10 })),
+    safe('sleep', listAll(call, 'sleep', { pageSize: 25, filter: between('sleep.interval.civil_end_time', start, end) })),
+    safe('exercise', listPage(call, 'exercise', { pageSize: 10 }).then((page) => page.points)),
   ]);
 
   return {
@@ -172,11 +221,11 @@ async function getDashboard({ days = 7, accessToken, timeZone = 'UTC', now = new
 }
 
 function shapeProfile(r) {
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return failure(r);
   const p = r.value;
   return {
     age: p.age,
-    memberSince: dateObjToISO(p.membershipStartDate),
+    memberSince: isoDate(p.membershipStartDate),
     walkingStrideMm: p.userConfiguredWalkingStrideLengthMm,
     runningStrideMm: p.userConfiguredRunningStrideLengthMm,
   };
@@ -184,12 +233,12 @@ function shapeProfile(r) {
 
 // daily-* list types: each dataPoint has [key].date + value
 function shapeDailySeries(r, key, extract, unit) {
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return failure(r);
   const series = r.value
     .map((dp) => {
       const v = dp[key];
       if (!v) return null;
-      return { date: dateObjToISO(v.date), value: extract(v), device: dp.dataSource?.device?.displayName };
+      return { date: isoDate(v.date), value: extract(v), device: dp.dataSource?.device?.displayName };
     })
     .filter((x) => x && x.value != null && !Number.isNaN(x.value))
     .sort((a, b) => (a.date < b.date ? 1 : -1)); // newest first
@@ -198,7 +247,7 @@ function shapeDailySeries(r, key, extract, unit) {
 
 // rollup types: each point has civilStartTime + [key]
 function shapeRollupSeries(r, key, extract, unit) {
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return failure(r);
   const series = r.value
     .map((dp) => {
       const v = dp[key];
@@ -211,7 +260,7 @@ function shapeRollupSeries(r, key, extract, unit) {
 }
 
 function shapeHeartRate(r) {
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return failure(r);
   const series = r.value
     .map((dp) => {
       const v = dp.heartRate;
@@ -229,7 +278,7 @@ function shapeHeartRate(r) {
 }
 
 function shapeAzm(r) {
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return failure(r);
   const series = r.value
     .map((dp) => {
       const v = dp.activeZoneMinutes;
@@ -246,71 +295,90 @@ function shapeAzm(r) {
   return { unit: 'min', latest: series[0] || null, series };
 }
 
-function durationMinutes(interval) {
-  if (!interval?.startTime || !interval?.endTime) return null;
-  return Math.round((new Date(interval.endTime) - new Date(interval.startTime)) / 60000);
-}
-
 function shapeSleep(r) {
-  if (!r.ok) return { error: r.error };
-  const sessions = r.value
-    .map((dp) => {
-      const s = dp.sleep;
-      if (!s) return null;
-      const totals = {};
-      const stageTimeline = (s.stages || [])
-        .map((stg) => {
-          const minutes = durationMinutes(stg) || 0;
-          return {
-            type: stg.type,
-            start: stg.startTime || null,
-            end: stg.endTime || null,
-            minutes,
-          };
-        })
-        .filter((stg) => stg.type && stg.minutes > 0)
-        .sort((a, b) => ((a.start || '') < (b.start || '') ? -1 : 1));
-      for (const stg of stageTimeline) {
-        const mins = stg.minutes;
-        totals[stg.type] = (totals[stg.type] || 0) + mins;
-      }
-      const asleep = (totals.DEEP || 0) + (totals.LIGHT || 0) + (totals.REM || 0);
-      return {
-        start: s.interval?.startTime,
-        end: s.interval?.endTime,
-        durationMin: durationMinutes(s.interval),
-        asleepMin: asleep,
-        stages: totals,
-        stageTimeline,
-        type: s.type,
-        device: dp.dataSource?.device?.displayName,
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => (a.start < b.start ? 1 : -1));
+  if (!r.ok) return failure(r);
+  const sessions = r.value.map(parsers.sleepSession).filter(Boolean).sort((a, b) => (a.start < b.start ? 1 : -1));
   return { latest: sessions[0] || null, sessions };
 }
 
 function shapeExercise(r) {
-  if (!r.ok) return { error: r.error };
-  const workouts = r.value
-    .map((dp) => {
-      const e = dp.exercise;
-      if (!e) return null;
-      return {
-        type: e.exerciseType,
-        displayName: e.displayName,
-        start: e.interval?.startTime,
-        durationMin: durationMinutes(e.interval),
-        calories: e.metricsSummary?.caloriesKcal,
-        avgHr: e.metricsSummary?.averageHeartRateBeatsPerMinute,
-        steps: e.metricsSummary?.steps,
-        device: dp.dataSource?.device?.displayName,
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => (a.start < b.start ? 1 : -1));
+  if (!r.ok) return failure(r);
+  const workouts = r.value.map(parsers.workout).filter(Boolean).sort((a, b) => (a.start < b.start ? 1 : -1));
   return { workouts };
 }
 
-module.exports = { getDashboard, getTimeZone, request, SCOPES };
+// ---------------------------------------------------------------------------
+// Phase 2 data. Each fetcher returns parsed rows or throws.
+// ---------------------------------------------------------------------------
+
+function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
+  const call = (method, apiPath, body) => send(accessToken, method, apiPath, body);
+  const rows = async (parse, type, options) =>
+    (await listAll(call, type, options)).map(parse).filter(Boolean);
+  const samples = (type, field, from, to) => listAll(call, type, {
+    pageSize: 10000, family: WEARABLES, filter: between(field, from, to),
+  });
+  const dates = (field, from, to) => ({ filter: between(field, from, to) });
+  const midnight = (date) => `${date}T00:00:00Z`;
+
+  // Sample fetchers take UTC instants [from, to); the rest take dates [from, to).
+  return {
+    heartRate: async (from, to) =>
+      parsers.heartRateMinutes(await samples('heart-rate', 'heart_rate.sample_time.physical_time', from, to)),
+    steps: async (from, to) =>
+      parsers.stepMinutes(await samples('steps', 'steps.interval.start_time', from, to)),
+    spo2: async (from, to) =>
+      (await samples('oxygen-saturation', 'oxygen_saturation.sample_time.physical_time', from, to))
+        .map(parsers.spo2Sample).filter(Boolean),
+
+    workouts: (from, to) => rows(parsers.workout, 'exercise',
+      { pageSize: 25, ...dates('exercise.interval.civil_start_time', from, to) }),
+    body: async (from, to) => {
+      const body = (type, parse) => rows(parse, type,
+        { pageSize: 1000, ...dates(`${type}.sample_time.physical_time`, midnight(from), midnight(to)) });
+      return [...await body('weight', parsers.weight), ...await body('height', parsers.height)];
+    },
+    skinTemperature: (from, to) => rows(parsers.skinTemperature, 'daily-sleep-temperature-derivations',
+      { pageSize: 1000, ...dates('daily_sleep_temperature_derivations.date', from, to) }),
+    // ECG can only be filtered from a start time.
+    ecg: (from) => rows(parsers.ecg, 'electrocardiogram',
+      { pageSize: 100, filter: `electrocardiogram.interval.start_time >= "${midnight(from)}"` }),
+    irregularRhythm: () => rows(parsers.irregularRhythm, 'irregular-rhythm-notification', { pageSize: 100 }),
+    device: async () => parsers.tracker((await call('GET', '/v4/users/me/pairedDevices')).pairedDevices || []),
+
+    totals: async (from, to) => {
+      const byDate = new Map();
+      const add = async (type, apply) => {
+        for (const point of await dailyRollUpRange(call, type, from, to)) {
+          const date = civilToISO(point.civilStartTime);
+          if (!byDate.has(date)) byDate.set(date, { date });
+          apply(byDate.get(date), point);
+        }
+      };
+      await add('distance', (row, p) => {
+        if (p.distance) row.distanceM = Math.round(Number(p.distance.millimetersSum) / 1000);
+      });
+      await add('total-calories', (row, p) => {
+        if (p.totalCalories) row.totalKcal = Math.round(p.totalCalories.kcalSum);
+      });
+      await add('sedentary-period', (row, p) => {
+        if (p.sedentaryPeriod) row.sedentaryMin = Math.round(parseFloat(p.sedentaryPeriod.durationSum) / 60);
+      });
+      // Not covered by the probe: carry on without activity levels if refused.
+      try {
+        await add('active-minutes', (row, p) => {
+          const levels = p.activeMinutes?.activeMinutesRollupByActivityLevel;
+          if (levels) row.activeMinutes = Object.fromEntries(levels.map((l) => [l.activityLevel, Number(l.activeMinutesSum)]));
+        });
+      } catch (e) {
+        if (![400, 403, 404].includes(e.status)) throw e;
+        log(`active minutes unavailable: ${e.message}`);
+      }
+      return [...byDate.values()].filter((row) => Object.keys(row).length > 1);
+    },
+  };
+}
+
+module.exports = {
+  getDashboard, getTimeZone, createFetchers, listAll, withRetry, request, SCOPES,
+};

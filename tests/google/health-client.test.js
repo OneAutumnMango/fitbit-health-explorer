@@ -33,10 +33,18 @@ test('long ranges are split into contiguous chunks', async () => {
   assert.deepEqual(ranges[0].end, ranges[1].start);
   assert.deepEqual(ranges[2].end.date, { year: 2026, month: 6, day: 23 });
 });
-test('sleep page leaves room for naps', async () => {
+test('sleep is filtered by wake date with the largest page Google allows', async () => {
   const { calls, request } = fake();
   await run(request);
-  assert.match(calls.find((c) => c.p.includes('/sleep/')).p, /pageSize=10/);
+  const path = decodeURIComponent(calls.find((c) => c.p.includes('/sleep/')).p);
+  assert.match(path, /pageSize=25/);
+  assert.match(path, /sleep\.interval\.civil_end_time >= "2026-06-20" AND sleep\.interval\.civil_end_time < "2026-06-23"/);
+});
+test('an explicit range is used for history', async () => {
+  const { calls, request } = fake();
+  await getDashboard({ accessToken: 't', request, start: '2025-01-01', end: '2025-01-31' });
+  const path = decodeURIComponent(calls.find((c) => c.p.includes('daily-resting-heart-rate')).p);
+  assert.match(path, /daily_resting_heart_rate\.date >= "2025-01-01" AND daily_resting_heart_rate\.date < "2025-01-31"/);
 });
 test('new scopes requested', () =>
   ['settings', 'ecg', 'irn'].forEach((n) => assert.ok(SCOPES.includes(`https://www.googleapis.com/auth/googlehealth.${n}.readonly`))));
