@@ -33,8 +33,21 @@
 
 ## File Structure
 
-| File | Responsibility |
+Tasks 1–6 created files at the root; Task 6A moves them. Tasks 7–9 use the paths below.
+
+| Path | Responsibility |
 |---|---|
+| `src/store/db.js` | SQLite store |
+| `src/core/{scoring,baselines,insights,dates}.js` | Scores, baselines, view payloads, dates |
+| `src/google/{auth,health-client}.js` | OAuth and API calls |
+| `src/sync/sync.js` | Sync window, fetch, persist, rescore |
+| `src/server/{server,scheduler,config}.js` | HTTP, scheduling, environment |
+| `public/{index.html,styles.css,renderer.js,api.js}` | Browser UI |
+| `scripts/probe.js` | Record response shapes for phase 2 |
+| `Dockerfile`, `compose.yml`, `.dockerignore` | Deployment |
+| deleted | `main.js`, `preload.js`, `data-store.js` |
+
+---|---|
 | `db.js` (new, replaces `data-store.js`) | SQLite store |
 | `config.js` (new) | Environment parsing |
 | `dates.js` (new) | Time-zone date helpers |
@@ -267,9 +280,39 @@ Scheduler: two `runNow()` calls while one is pending invoke `run` once and resol
 - [ ] **Step 4:** Run `$T`. Expected: PASS.
 - [ ] **Step 5: Commit** `git add auth.js tests/auth.test.js && git commit -m "feat: web OAuth flow"`
 
+### Task 6A: Restructure into folders (next, before Task 7)
+
+Added after Task 6. Moves only: no behavior change.
+
+**Layout:**
+
+```
+src/
+  server/   config.js, scheduler.js   (server.js arrives in Task 7)
+  google/   auth.js, health-client.js
+  sync/     sync.js
+  store/    db.js
+  core/     scoring.js, baselines.js, insights.js, dates.js
+public/     index.html, styles.css, renderer.js
+scripts/    (Task 9)
+tests/      same sub-folders as src/
+docs/images/preview.png
+```
+
+The store folder is not called `data` because `.gitignore` ignores every `data/` directory.
+`main.js` and `preload.js` stay at the root until Task 8 deletes them.
+
+- [ ] **Step 1:** Run `$T`. Expected: 70 pass.
+- [ ] **Step 2:** Move one folder at a time with `git mv` (store, core, google, sync, server), update `require` paths, and run `$T` after each. Expected: 70 pass, assertions unchanged.
+- [ ] **Step 3:** Move the three page files to `public/` and `preview.png` to `docs/images/`; update the README image link.
+- [ ] **Step 4:** Run `$T`, then check that `git ls-files '*.js'` lists no root file except `main.js` and `preload.js`.
+- [ ] **Step 5: Commit** `refactor: organise source into folders`
+
+---
+
 ### Task 7: HTTP server
 
-**Files:** Create `server.js`; Modify `package.json` (`"start": "node server.js"`, `"main": "server.js"`); Test `tests/server.test.js`
+**Files:** Create `src/server/server.js`; Modify `package.json` (`"start": "node src/server/server.js"`, `"main": "src/server/server.js"`); Test `tests/server/server.test.js`
 
 **Interfaces:**
 - Consumes: `loadConfig`, `getStore`, `createAuth`, `createScheduler`, `runSync`, `getCachedInsights`, `getTrends`
@@ -300,11 +343,11 @@ Scheduler: two `runNow()` calls while one is pending invoke `run` once and resol
 - [ ] **Step 2:** Run `$T`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Static files from a fixed map: `/`, `/styles.css`, `/renderer.js`, `/api.js`. Under `require.main === module`: build the real parts and start the scheduler. Its `run` is a no-op when not connected or `needsReconnect`, otherwise `runSync({store, accessToken: await auth.getAccessToken(), health, timeZone: config.timeZone})`. A bad config prints the message and exits 1.
 - [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add server.js tests/server.test.js package.json && git commit -m "feat: HTTP server and API"`
+- [ ] **Step 5: Commit** `git add src/server/server.js tests/server/server.test.js package.json && git commit -m "feat: HTTP server and API"`
 
 ### Task 8: Browser UI
 
-**Files:** Move `index.html`, `styles.css`, `renderer.js` to `public/`; Create `public/api.js`; Delete `main.js`, `preload.js`; Modify `package.json` (remove `devDependencies.electron`); Test `tests/api.test.js`
+**Files:** Modify `public/{index.html,styles.css,renderer.js}`; Create `public/api.js`; Delete `main.js`, `preload.js`; Modify `package.json` (remove `devDependencies.electron`); Test `tests/public/api.test.js`
 
 **Interfaces:**
 - Consumes: Task 7 routes
@@ -326,11 +369,11 @@ Scheduler: two `runNow()` calls while one is pending invoke `run` once and resol
   - Keep the CSP meta tag; add no inline script or style.
 - [ ] **Step 4:** Run `$T`. Expected: PASS. Then `grep -rn "electron\|ipcRenderer\|app-region\|raw-json" --include=*.js --include=*.html --include=*.css --exclude-dir=node_modules .` prints nothing.
 - [ ] **Step 5:** Refresh the lockfile: `docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim npm install`.
-- [ ] **Step 6: Commit** `git add -A public index.html styles.css renderer.js main.js preload.js package.json package-lock.json tests/api.test.js && git commit -m "feat: browser dashboard, remove Electron"`
+- [ ] **Step 6: Commit** `git add -A public main.js preload.js package.json package-lock.json tests/public/api.test.js && git commit -m "feat: browser dashboard, remove Electron"`
 
 ### Task 9: Docker, probe, README and real-account check
 
-**Files:** Create `Dockerfile`, `compose.yml`, `.dockerignore`, `scripts/probe.js`; Modify `README.md`; Test `tests/probe.test.js`
+**Files:** Create `Dockerfile`, `compose.yml`, `.dockerignore`, `scripts/probe.js`; Modify `README.md`; Test `tests/scripts/probe.test.js`
 
 **Interfaces:**
 - Consumes: `createAuth`, `loadConfig`, `request`
@@ -348,13 +391,13 @@ FROM node:24-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY *.js ./
+COPY src ./src
 COPY public ./public
 COPY scripts ./scripts
 ENV HOST=0.0.0.0 PORT=8080 DATA_DIR=/data
 USER node
 EXPOSE 8080
-CMD ["node", "server.js"]
+CMD ["node", "src/server/server.js"]
 ```
 
 ```yaml
@@ -374,5 +417,5 @@ services:
 
 - [ ] **Step 5:** Replace the README's Run, Appearance title-bar text and Architecture table, and add the scope, with: `mkdir -p data`, put `credentials.json` in `data/`, `docker compose up -d --build`; Desktop client for localhost, Web application client with the exact redirect URL for a custom domain; add scopes `googlehealth.settings.readonly`, `googlehealth.ecg.readonly` and `googlehealth.irn.readonly`; publish the Google app to Production (Testing tokens expire in 7 days); `"8080:8080"` to expose on the LAN; no authentication, so use Cloudflare Access with a tunnel; tests via `$T`.
 - [ ] **Step 6:** Run `$T` (PASS), then `docker compose up -d --build && curl -s localhost:8080/api/status`. Expected without credentials: `"hasCredentials":false`. `docker compose run --rm health ls /app` shows no `credentials.json`, `token.json` or `data`.
-- [ ] **Step 7: Commit** `git add Dockerfile compose.yml .dockerignore scripts tests/probe.test.js README.md && git commit -m "feat: docker deployment and API probe"`
+- [ ] **Step 7: Commit** `git add Dockerfile compose.yml .dockerignore scripts tests/scripts/probe.test.js README.md && git commit -m "feat: docker deployment and API probe"`
 - [ ] **Step 8: Real-account check (needs the user).** Connect, wait for sync, then confirm: today's steps appear and match the Fitbit app; last night's sleep is on today's date; Refresh now works; `docker compose restart` keeps data and connection. Run `docker compose exec health node scripts/probe.js` and report every FAIL line. If today's steps are missing or doubled, fix the roll-up range from Task 4.
