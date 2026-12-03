@@ -45,3 +45,11 @@ test('settings are read, and saved as a JSON PUT', async () => {
   assert.equal(calls[1].headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[1].body), { sex: 'male' });
 });
+test('tab reads are plain GETs', async () => {
+  const { calls, api } = fake();
+  await api.getSleep({ days: 'all' });
+  await api.getTraining({ days: 7 });
+  await api.getWorkouts({ limit: 10, offset: 20 });
+  assert.deepEqual(calls.map((c) => [c.method || 'GET', c.url]),
+    [['GET', '/api/sleep?days=all'], ['GET', '/api/training?days=7'], ['GET', '/api/workouts?limit=10&offset=20']]);
+});

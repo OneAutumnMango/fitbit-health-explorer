@@ -1,0 +1,145 @@
+// Training: load and its averages, heart rate zones, workouts and fitness.
+(function () {
+  const { h } = UI;
+  const PAGE = 10;
+  const ZONES = [
+    { key: 'fat', name: 'Fat burn', cls: 'c-fat' },
+    { key: 'cardio', name: 'Cardio', cls: 'c-cardio', pattern: 'diagonal' },
+    { key: 'peak', name: 'Peak', cls: 'c-peak', pattern: 'dots' },
+  ];
+  let offset = 0; // the workout page, kept across redraws
+
+  function loadCards(rows, ctx) {
+    const x = rows.map((r) => r.date);
+    const column = (key) => rows.map((r) => r[key]);
+    const daily = UI.card('Daily load', { extra: UI.infoButton('Load', 'load', ctx.openInfo) });
+    daily.append(UI.barChart({
+      title: 'Load per day', unit: '0–21', x, series: [{ name: 'Load', values: column('load'), cls: 'c-load' }],
+    }));
+    const averages = UI.card('Load averages', { sub: 'Exponentially weighted. A day without heart rate has no value.' });
+    averages.append(UI.lineChart({
+      title: 'Average load', unit: '0–21', x,
+      series: [
+        { name: '7-day', values: column('load7'), cls: 'c-load' },
+        { name: '28-day', values: column('load28'), cls: 'c-warn', dash: true },
+      ],
+    }));
+    return [daily, averages];
+  }
+
+  function zoneCard(rows) {
+    const card = UI.card('Heart rate zones', { wide: true });
+    card.append(UI.barChart({
+      title: 'Time in zones', unit: 'minutes', x: rows.map((r) => r.date),
+      series: ZONES.map((z) => ({ name: z.name, cls: z.cls, pattern: z.pattern, values: rows.map((r) => r.zones[z.key]) })),
+    }));
+    return card;
+  }
+
+  function fitnessCard(scores, rows, ctx) {
+    const card = UI.card('Fitness age and VO₂peak estimate', {
+      wide: true, extra: UI.infoButton('Fitness age', 'fitnessAge', ctx.openInfo),
+    });
+    const fit = scores?.today?.detail?.fitnessAge;
+    if (fit?.value == null) {
+      const missing = fit?.missing || [];
+      card.append(UI.emptyState('No estimate yet', missing.length ? UI.missingText(missing) + '.' : 'It needs your settings and resting heart rate.'));
+      if (UI.needsSettings(missing)) {
+        const button = h('button', { type: 'button', class: 'gauge-action', text: 'Open settings' });
+        button.addEventListener('click', ctx.openSettings);
+        card.append(button);
+      }
+    } else {
+      card.append(UI.stats([
+        UI.stat('Fitness age', String(fit.value), 'years', fit.range && `likely range ${fit.range.low}–${fit.range.high}`),
+        UI.stat('VO₂peak estimate', UI.fmtNum(fit.vo2), 'mL/kg/min', `as of ${UI.fmtDate(scores.today.date)}`),
+      ]));
+    }
+    if (rows.some((r) => r.vo2 != null)) {
+      card.append(UI.lineChart({
+        title: 'VO₂peak estimate', unit: 'mL/kg/min', x: rows.map((r) => r.date),
+        series: [{ name: 'VO₂peak', values: rows.map((r) => r.vo2), cls: 'c-good' }],
+      }));
+    }
+    return card;
+  }
+
+  function workoutCard(first, ctx) {
+    const card = UI.card('Workouts', { wide: true });
+    if (!first.total) {
+      card.append(UI.emptyState('No workouts yet', 'Exercises your tracker records will be listed here.'));
+      return card;
+    }
+    const body = h('div');
+    card.append(body);
+    const km = (m) => (m == null ? '—' : `${UI.fmtNum(m / 1000)} km`);
+    const zones = (z) => (z ? [z.light, z.moderate, z.vigorous, z.peak].map((v) => (v == null ? '—' : v)).join(' / ') : '—');
+
+    const draw = ({ total, workouts }) => {
+      const page = UI.pageInfo(total, PAGE, offset);
+      const button = (id, text, enabled, step) => {
+        const el = h('button', { type: 'button', id, text, disabled: !enabled });
+        el.addEventListener('click', () => go(page.offset + step, id));
+        return el;
+      };
+      body.replaceChildren(
+        UI.table(
+          ['Type', 'Date', 'Time', 'Duration', 'Distance', 'Calories', 'Avg HR', 'Zone min (light/mod/vig/peak)'],
+          workouts.map((w) => [
+            w.displayName || UI.titleCase(w.type) || 'Workout', UI.fmtDateYear(w.start), UI.fmtClock(w.start),
+            UI.fmtDuration(w.durationMin), km(w.distanceM), w.calories != null ? `${Math.round(w.calories)} kcal` : '—',
+            w.avgHr ? `${w.avgHr} bpm` : '—', zones(w.zones),
+          ]),
+          'Workouts, newest first',
+        ),
+        h('div', { class: 'pager' }, [
+          h('span', { text: `${page.from}–${page.to} of ${total}`, role: 'status' }),
+          h('div', {}, [
+            button('workouts-newer', '← Newer', page.prev, -PAGE),
+            button('workouts-older', 'Older →', page.next, PAGE),
+          ]),
+        ]),
+      );
+    };
+
+    async function go(next, focusId) {
+      const res = await ctx.api.getWorkouts({ limit: PAGE, offset: next });
+      if (res.success === false) {
+        body.append(h('p', { class: 'sub', role: 'alert', text: res.message }));
+        return;
+      }
+      offset = next;
+      draw(res.data);
+      const wanted = body.querySelector('#' + focusId);
+      (wanted?.disabled ? body.querySelector('.pager button:enabled') : wanted)?.focus();
+    }
+
+    draw(first);
+    return card;
+  }
+
+  UI.registerTab('training', {
+    async load(api, { days }) {
+      const [rows, insights, workouts] = await Promise.all([
+        UI.ok(api.getTraining({ days })), UI.ok(api.getCachedInsights({ days: 1 })),
+        UI.ok(api.getWorkouts({ limit: PAGE, offset })),
+      ]);
+      if (workouts.total && offset >= workouts.total) {
+        offset = 0;
+        return { rows, insights, workouts: await UI.ok(api.getWorkouts({ limit: PAGE, offset })) };
+      }
+      return { rows, insights, workouts };
+    },
+    render(root, { rows, insights, workouts }, ctx) {
+      if (!rows.length && !workouts.total) {
+        root.append(UI.emptyState('No training data yet',
+          'Daily load, heart rate zones, workouts and your fitness estimate appear here after your tracker has synced.',
+          { big: true, icon: '⚡' }));
+        return;
+      }
+      root.append(h('div', { class: 'grid charts' }, [
+        ...loadCards(rows, ctx), zoneCard(rows), workoutCard(workouts, ctx), fitnessCard(insights?.scores, rows, ctx),
+      ]));
+    },
+  });
+}());

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
   <title>Fitbit Health Explorer</title>
@@ -9,96 +10,53 @@
 </head>
 <body>
   <div class="bg-blobs" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header>
-    <h1><span class="logo">💪</span> Fitbit Health Explorer</h1>
-    <div class="header-controls">
-      <span class="status">
-        <span class="status-dot" id="status-dot"></span>
-        <span id="status-text">Not connected</span>
-      </span>
-      <span id="updated" class="updated" hidden></span>
-      <select id="days-select" title="Time range">
-        <option value="7">Last 7 days</option>
-        <option value="14">Last 14 days</option>
-        <option value="30" selected>Last 30 days</option>
-        <option value="90">Last 90 days</option>
-      </select>
-      <button class="btn-ghost icon-btn" id="theme-toggle" title="Toggle light / dark">🌙</button>
-      <button class="btn-ghost" id="settings-btn">Settings</button>
-      <button class="btn-ghost" id="refresh-btn" disabled>Refresh now</button>
-      <button class="btn-primary" id="login-btn">Connect with Google</button>
-      <button class="btn-ghost" id="logout-btn" hidden>Disconnect</button>
+    <div class="header-top">
+      <h1><span class="logo" aria-hidden="true">💪</span> Fitbit Health Explorer</h1>
+      <div class="header-controls">
+        <span class="status">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span id="status-text">Not connected</span>
+        </span>
+        <span id="updated" class="updated" role="status" hidden></span>
+        <button class="btn-ghost" type="button" id="refresh-btn" disabled>Refresh now</button>
+        <select id="days-select" aria-label="Time range">
+          <option value="7">Last 7 days</option>
+          <option value="14">Last 14 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="365">Last 365 days</option>
+          <option value="all">All</option>
+        </select>
+        <button class="btn-ghost" type="button" id="export-btn" disabled title="The export dialog is not built yet">Export</button>
+        <button class="btn-ghost" type="button" id="settings-btn">Settings</button>
+        <button class="btn-ghost icon-btn" type="button" id="theme-toggle" aria-label="Toggle light / dark">🌙</button>
+        <button class="btn-primary" type="button" id="login-btn">Connect with Google</button>
+        <button class="btn-ghost" type="button" id="logout-btn" hidden>Disconnect</button>
+      </div>
     </div>
+    <p class="header-meta">
+      <span id="tracker-text" hidden></span>
+      <span id="backfill-text" hidden></span>
+    </p>
+    <nav aria-label="Sections"><ul id="tab-list"></ul></nav>
   </header>
 
-  <main>
-    <div id="banners"></div>
+  <main id="main" tabindex="-1">
+    <div id="banners" aria-live="polite"></div>
 
-    <div id="notice" class="notice">
-      <span class="big">🔐</span>
-      <span id="notice-text">Connect your Google account to load your Fitbit health data.</span>
+    <div id="notice" class="notice" hidden>
+      <span class="big" aria-hidden="true">🔐</span>
+      <p id="notice-text">Connect your Google account to load your Fitbit health data.</p>
     </div>
 
-    <div id="dashboard" hidden>
-      <div class="section-title" id="scores-title">Scores</div>
-      <div class="grid gauges" id="scores-grid"></div>
-
-      <div class="section-title trends-head">
-        <span>Trends</span>
-        <span class="trends-controls">
-          <select id="trend-metric">
-            <optgroup label="Scores">
-              <option value="recovery" selected>Recovery</option>
-              <option value="sleep">Sleep score</option>
-              <option value="sri">Sleep regularity</option>
-              <option value="load">Load (0–21)</option>
-              <option value="trimp">TRIMP</option>
-              <option value="fitnessAge">Fitness age</option>
-              <option value="vo2">VO₂peak estimate</option>
-            </optgroup>
-            <optgroup label="Vitals">
-              <option value="hrv">HRV (ms)</option>
-              <option value="restingHr">Resting HR</option>
-              <option value="spo2">SpO₂ (%)</option>
-              <option value="respiratoryRate">Respiratory rate</option>
-            </optgroup>
-            <optgroup label="Activity">
-              <option value="steps">Steps</option>
-              <option value="activeEnergyKcal">Active energy (kcal)</option>
-              <option value="hrAvg">Avg heart rate</option>
-              <option value="azmTotal">Active zone min</option>
-              <option value="sleepAsleepMin">Sleep (min asleep)</option>
-            </optgroup>
-          </select>
-          <select id="trend-range">
-            <option value="14">14 days</option>
-            <option value="30" selected>30 days</option>
-            <option value="90">90 days</option>
-          </select>
-        </span>
-      </div>
-      <div class="card chart-card" id="trend-chart"></div>
-
-      <div class="section-title">Recovery &amp; Vitals · latest</div>
-      <div class="grid" id="recovery-grid"></div>
-
-      <div class="section-title">Activity · daily</div>
-      <div class="grid" id="activity-grid"></div>
-
-      <div class="section-title">Sleep</div>
-      <div class="grid" id="sleep-grid"></div>
-
-      <div class="section-title">Workouts</div>
-      <div class="grid" id="workouts-grid"></div>
-
-      <div class="section-title">Profile</div>
-      <div class="grid" id="profile-grid"></div>
-    </div>
+    <div id="view"></div>
   </main>
 
   <div id="info-modal" class="modal" hidden>
     <div class="modal-backdrop" id="modal-backdrop"></div>
-    <div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
       <button class="modal-close" id="modal-close" aria-label="Close">✕</button>
       <div id="modal-content"></div>
     </div>
@@ -175,6 +133,11 @@
 
   <script src="info-content.js"></script>
   <script src="api.js"></script>
+  <script src="charts.js"></script>
+  <script src="tabs/home.js"></script>
+  <script src="tabs/sleep.js"></script>
+  <script src="tabs/recovery.js"></script>
+  <script src="tabs/training.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

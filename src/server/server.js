@@ -42,6 +42,9 @@ const STATIC_FILES = new Map([
   ['/renderer.js', ['renderer.js', 'text/javascript']],
   ['/api.js', ['api.js', 'text/javascript']],
   ['/info-content.js', ['info-content.js', 'text/javascript']],
+  ['/charts.js', ['charts.js', 'text/javascript']],
+  ...['home', 'sleep', 'recovery', 'training'].map((tab) => (
+    [`/tabs/${tab}.js`, [`tabs/${tab}.js`, 'text/javascript']])),
 ]);
 
 const baseHeaders = (type) => ({

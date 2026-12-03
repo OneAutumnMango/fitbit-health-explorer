@@ -103,3 +103,7 @@ test('workout paging', () => {
   assert.deepEqual(UI.pageInfo(25, 10, 10), { offset: 10, from: 11, to: 20, prev: true, next: true });
   assert.deepEqual(UI.pageInfo(25, 10, 50), { offset: 20, from: 21, to: 25, prev: true, next: false });
 });
+
+test('small steps are ones that labels with one decimal show exactly', () => {
+  assert.deepEqual(UI.niceTicks(15, 16, 4), [15, 15.5, 16]);
+});

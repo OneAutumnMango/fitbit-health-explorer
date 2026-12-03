@@ -215,3 +215,18 @@ test('serves the info content', async (t) => {
   assert.equal(r.status, 200);
   assert.match(r.headers['content-type'], /javascript/);
 });
+test('every script and stylesheet of the page is served', async (t) => {
+  const { req } = await start(t);
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const files = [...html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css))"/g)].map((m) => m[1]);
+  for (const name of ['charts.js', 'tabs/home.js', 'tabs/sleep.js', 'tabs/recovery.js', 'tabs/training.js']) {
+    assert.ok(files.includes(name), `${name} is on the page`);
+  }
+  for (const name of files) {
+    const r = await req('/' + name);
+    assert.equal(r.status, 200, name);
+    assert.match(r.headers['content-type'], name.endsWith('.css') ? /text\/css/ : /text\/javascript/, name);
+  }
+  assert.equal((await req('/tabs/')).status, 404);
+  assert.equal((await req('/tabs/../api.js')).status, 404);
+});

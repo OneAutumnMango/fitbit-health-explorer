@@ -1,0 +1,100 @@
+// Recovery: HRV status against its normal band, overnight vitals and what made
+// up the latest Recovery score.
+(function () {
+  const { h, svg } = UI;
+  const NAMES = { hrv: 'HRV', restingHr: 'Resting heart rate', sleep: 'Time asleep', respiratoryRate: 'Respiratory rate' };
+
+  function hrvTrend(series, scores, ctx) {
+    const title = 'HRV: 7-day trend and normal range';
+    const rows = new Map();
+    for (const r of series) rows.set(r.date, { date: r.date, value: r.value });
+    for (const s of scores) {
+      const d = s.detail?.hrvStatus;
+      if (d?.mean7Ms == null && d?.lowMs == null) continue;
+      rows.set(s.date, { ...rows.get(s.date), date: s.date, mean: d.mean7Ms, low: d.lowMs, high: d.highMs });
+    }
+    if (!rows.size) return UI.emptyCard(title, 'No HRV readings yet. They come from sleep with the tracker on; the normal range needs at least 14 readings.', { wide: true });
+    const dates = UI.calendarSeries([...rows.values()], () => 0).map((p) => p.date);
+    const column = (key) => dates.map((d) => rows.get(d)?.[key] ?? null);
+    const card = UI.card(title, { wide: true, extra: UI.infoButton('HRV status', 'hrvStatus', ctx.openInfo) });
+    card.append(UI.lineChart({
+      title: 'Heart rate variability', unit: 'ms', x: dates, height: 250,
+      series: [
+        { name: 'Daily HRV', values: column('value'), cls: 'c-accent', pointsOnly: true },
+        { name: '7-day mean', values: column('mean'), cls: 'c-text' },
+      ],
+      band: { name: 'Normal range', low: column('low'), high: column('high') },
+    }));
+    return card;
+  }
+
+  // Each signal's distance from your own baseline; right of the middle is better.
+  function breakdown(today, ctx) {
+    const title = 'Recovery breakdown';
+    const detail = today?.detail?.recovery;
+    const card = UI.card(title, { extra: UI.infoButton('Recovery', 'recovery', ctx.openInfo) });
+    if (!detail?.components?.length) {
+      card.append(UI.emptyState('No Recovery score yet', 'It needs a few days of HRV, resting heart rate or sleep history to compare against.'));
+      return card;
+    }
+    card.append(
+      UI.stats([UI.stat(`Recovery · ${UI.fmtDate(today.date)}`, UI.fmtNum(today.recovery), 'of 99', `${detail.category} · app estimate`)]),
+      h('ul', { class: 'contrib' }, detail.components.map((c) => {
+        const reach = (Math.min(Math.abs(c.z), 3) / 3) * 50;
+        const effect = c.z > 0 ? '▲ helps' : c.z < 0 ? '▼ lowers' : '● typical';
+        return h('li', {}, [
+          h('div', { class: 'contrib-head' }, [
+            h('strong', { text: NAMES[c.key] || c.key }),
+            h('span', { text: `${effect} · ${c.z > 0 ? '+' : ''}${c.z} SD · weight ${c.weight}` }),
+          ]),
+          svg('svg', { 'aria-hidden': 'true' }, [
+            svg('rect', { x: '0', y: 3, width: '100%', height: 4, class: 'ring-track reg-row' }),
+            svg('rect', { x: `${c.z >= 0 ? 50 : 50 - reach}%`, y: 1, width: `${reach}%`, height: 8, class: c.z >= 0 ? 'contrib-up' : 'contrib-down' }),
+            svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 10, class: 'contrib-axis' }),
+          ]),
+        ]);
+      })),
+      h('p', { class: 'sub', text: 'SD: distance from your previous 30 days. Positive is the better direction for that signal.' }),
+    );
+    return card;
+  }
+
+  function metricChart(title, series, unit, cls, emptyText) {
+    if (!series?.length) return UI.emptyCard(title, emptyText);
+    const points = UI.calendarSeries(series, (r) => r.value);
+    const card = UI.card(title, { sub: `Latest ${UI.fmtNum(series[0].value)} ${unit} on ${UI.fmtDate(series[0].date)}` });
+    card.append(UI.lineChart({
+      title, unit, x: points.map((p) => p.date),
+      series: [{ name: title, values: points.map((p) => p.value), cls }],
+    }));
+    return card;
+  }
+
+  UI.registerTab('recovery', {
+    load: (api, { days }) => UI.ok(api.getCachedInsights({ days })),
+    render(root, data, ctx) {
+      if (!data) {
+        root.append(UI.emptyState('No recovery data yet',
+          'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
+          { big: true, icon: '♡' }));
+        return;
+      }
+      const { dashboard: { recovery }, scores } = data;
+      const scored = UI.calendarSeries(scores.series, (s) => s.recovery);
+      const scoreCard = UI.card('Recovery over time');
+      scoreCard.append(UI.lineChart({
+        title: 'Recovery', unit: 'score 1–99', x: scored.map((p) => p.date),
+        series: [{ name: 'Recovery', values: scored.map((p) => p.value), cls: 'c-good' }],
+      }));
+      root.append(h('div', { class: 'grid charts' }, [
+        h('div', { class: 'wide grid gauges' }, [UI.hrvCard(scores.today?.detail?.hrvStatus, { openInfo: ctx.openInfo })]),
+        hrvTrend(recovery.hrv.series, scores.series, ctx),
+        breakdown(scores.today, ctx),
+        scoreCard,
+        metricChart('Resting heart rate', recovery.restingHeartRate.series, 'bpm', 'c-hr', 'No resting heart rate in this range.'),
+        metricChart('Respiratory rate', recovery.respiratoryRate.series, 'breaths/min', 'c-sleep', 'Measured during sleep. None in this range.'),
+        metricChart('SpO₂', recovery.spo2.series, '%', 'c-accent', 'Measured during sleep. None in this range.'),
+      ]));
+    },
+  });
+}());

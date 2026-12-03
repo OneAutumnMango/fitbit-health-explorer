@@ -1,0 +1,255 @@
+// Sleep: last night's timeline, long-term trends, regularity and overnight vitals.
+(function () {
+  const { h, svg } = UI;
+  const LEVELS = ['AWAKE', 'LIGHT', 'REM', 'DEEP']; // top to bottom
+  const NAMES = Object.fromEntries(UI.STAGES.map((s) => [s.type, s.name]));
+  const FILLS = { AWAKE: 'c-awake', LIGHT: 'c-light', REM: 'c-rem', DEEP: 'c-deep' };
+
+  const hourText = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+  // The stage-by-time graph of one night.
+  function timeline(night) {
+    const segments = UI.sleepSegments(night);
+    if (!segments.length) return null;
+    const totalMin = Math.max(1, night.durationMin || Math.ceil(segments.at(-1).endMin));
+    const startMs = Date.parse(night.start);
+    const W = 1000, H = 122;
+    const levelY = { AWAKE: 20, LIGHT: 48, REM: 76, DEEP: 104 };
+    const x = (min) => (min / totalMin) * W;
+    const hours = [];
+    if (Number.isFinite(startMs)) {
+      for (let ms = new Date(startMs).setMinutes(0, 0, 0) + 3600000; ms < startMs + totalMin * 60000; ms += 3600000) {
+        hours.push({ ms, min: (ms - startMs) / 60000 });
+      }
+    }
+
+    const crosshair = svg('line', { x1: 0, x2: 0, y1: 0, y2: H, class: 'sleep-graph-crosshair', 'vector-effect': 'non-scaling-stroke' });
+    let path = '';
+    segments.forEach((seg, i) => {
+      const y = levelY[seg.type] || 48;
+      path += `${i ? ' L' : 'M'} ${x(seg.startMin)} ${y} L ${x(seg.endMin)} ${y}`;
+    });
+    const graph = svg('svg', {
+      viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'sleep-graph-svg', role: 'img',
+      'aria-label': `Sleep stages from ${UI.fmtClock(night.start)} to ${UI.fmtClock(night.end)}`,
+    }, [
+      ...Object.values(levelY).map((y) => svg('line', { x1: 0, x2: W, y1: y, y2: y, class: 'sleep-graph-grid', 'vector-effect': 'non-scaling-stroke' })),
+      ...hours.map((t) => svg('line', { x1: x(t.min), x2: x(t.min), y1: 0, y2: H, class: 'sleep-graph-hour-tick', 'vector-effect': 'non-scaling-stroke' })),
+      ...segments.map((seg) => svg('rect', {
+        x: x(seg.startMin), y: 0, width: Math.max(1, x(seg.endMin - seg.startMin)), height: H,
+        class: `sleep-graph-band ${FILLS[seg.type] || 'c-awake'}`,
+      })),
+      svg('path', { d: path, class: 'sleep-graph-line' }),
+      crosshair,
+    ]);
+
+    const tooltip = h('div', { class: 'sleep-graph-tooltip', hidden: true });
+    const area = h('div', { class: 'sleep-graph-svg-wrap' }, [graph, tooltip]);
+    area.addEventListener('pointermove', (e) => {
+      const box = graph.getBoundingClientRect();
+      const at = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+      const min = at * totalMin;
+      crosshair.setAttribute('x1', at * W);
+      crosshair.setAttribute('x2', at * W);
+      crosshair.style.display = 'inline';
+      const stage = segments.find((s) => min >= s.startMin && min < s.endMin)?.type;
+      tooltip.textContent = [hourText(startMs + min * 60000), NAMES[stage]].filter(Boolean).join(' · ');
+      tooltip.hidden = false;
+      tooltip.style.left = `${Math.max(40, Math.min(box.width - 40, at * box.width))}px`;
+    });
+    area.addEventListener('pointerleave', () => {
+      crosshair.style.display = 'none';
+      tooltip.hidden = true;
+    });
+
+    // Hour labels thin out as the graph gets narrower.
+    const axis = UI.responsive((width) => {
+      const every = Math.max(1, Math.ceil(hours.length / Math.max(2, Math.floor(width / 70))));
+      return [
+        h('span', { class: 'at-start', text: UI.fmtClock(night.start) }),
+        ...hours.filter((t, i) => i % every === 0 && t.min / totalMin > 0.05 && t.min / totalMin < 0.95).map((t) => {
+          const label = h('span', { text: hourText(t.ms) });
+          label.style.left = `${(t.min / totalMin) * 100}%`;
+          return label;
+        }),
+        h('span', { class: 'at-end', text: UI.fmtClock(night.end) }),
+      ];
+    }, 'sleep-graph-x');
+
+    return h('div', { class: 'sleep-graph' }, [
+      h('div', { class: 'sleep-graph-title', text: 'Sleep timeline' }),
+      h('div', { class: 'sleep-graph-body' }, [
+        h('div', { class: 'sleep-graph-y', 'aria-hidden': 'true' }, LEVELS.map((l) => h('span', { text: NAMES[l] }))),
+        area,
+      ]),
+      axis,
+      UI.dataTable(['Stage', 'From', 'To'], () => segments.map((s) => [NAMES[s.type] || s.type,
+        hourText(startMs + s.startMin * 60000), hourText(startMs + s.endMin * 60000)]), 'Sleep stages of the night'),
+    ]);
+  }
+
+  function nightCard(night) {
+    const card = UI.card('Latest night', { wide: true });
+    card.append(
+      UI.stats([
+        UI.stat('Asleep', UI.fmtDuration(night.asleepMin)),
+        UI.stat('In bed', UI.fmtDuration(night.durationMin)),
+        UI.stat('Bedtime to wake', `${UI.fmtClock(night.start)} – ${UI.fmtClock(night.end)}`, null, UI.fmtDate(night.end)),
+      ]),
+      timeline(night) || '',
+      UI.stageSummary(night.stages),
+    );
+    return card;
+  }
+
+  function stageChart(nights) {
+    const card = UI.card('Sleep stages over time');
+    const byDate = new Map(nights.filter((n) => Object.keys(n.stages).length).map((n) => [n.date, n.stages]));
+    if (!byDate.size) return UI.emptyCard('Sleep stages over time', 'No night in this range reported stages.');
+    const dates = nights.length ? UI.datesBetween(nights[0].date, nights.at(-1).date) : [];
+    card.append(UI.barChart({
+      title: 'Time in each stage', unit: 'hours', x: dates, valueFormat: (v) => UI.fmtDuration(v == null ? null : v * 60),
+      series: UI.STAGES.map((s) => ({
+        name: s.name, cls: s.cls, pattern: s.pattern,
+        values: dates.map((d) => (byDate.get(d)?.[s.type] != null ? byDate.get(d)[s.type] / 60 : null)),
+      })),
+    }));
+    return card;
+  }
+
+  function efficiencyChart(nights) {
+    const card = UI.card('Sleep efficiency');
+    const points = UI.calendarSeries(nights, (n) => n.efficiency);
+    card.append(UI.lineChart({
+      title: 'Efficiency', unit: '% of time in bed asleep', x: points.map((p) => p.date),
+      series: [{ name: 'Efficiency', values: points.map((p) => p.value), cls: 'c-sleep' }],
+    }));
+    return card;
+  }
+
+  function averagesCard(averages) {
+    if (!averages.nights) return UI.emptyCard('Averages', 'No main sleep in this range.');
+    const card = UI.card('Averages', { sub: `Over ${averages.nights} night${averages.nights === 1 ? '' : 's'}` });
+    card.append(
+      UI.stats([
+        UI.stat('Asleep', UI.fmtDuration(averages.asleepMin)),
+        UI.stat('In bed', UI.fmtDuration(averages.durationMin)),
+        UI.stat('Efficiency', UI.fmtNum(averages.efficiency), '%'),
+      ]),
+      UI.stageSummary(averages.stages),
+    );
+    return card;
+  }
+
+  // One row per noon-to-noon day; filled where asleep.
+  function regularityCard({ days, sri }, ctx) {
+    const title = 'Sleep regularity';
+    if (!days.length) return UI.emptyCard(title, 'Needs recorded sleep.');
+    const card = UI.card(title, { wide: true, extra: UI.infoButton('Sleep Regularity Index', 'sri', ctx.openInfo) });
+    card.append(
+      UI.stats([UI.stat('Regularity index (latest 7 days)', UI.fmtNum(sri), 'of 100',
+        sri == null ? 'Needs at least 5 days with sleep data' : null)]),
+      h('p', { class: 'chart-unit', text: `Asleep times, noon to noon, last ${days.length} days (filled = asleep)` }),
+    );
+    const noon = new Date(2000, 0, 1, 12).getTime();
+    const clock = (min) => hourText(noon + min * 60000);
+    card.append(UI.responsive((width) => {
+      const left = 52, right = 18, row = 14, top = 4;
+      const plot = Math.max(10, width - left - right);
+      const height = top + days.length * row + 36;
+      const x = (min) => left + (min / 1440) * plot;
+      const root = svg('svg', { width, height, role: 'img', 'aria-label': `Sleep and wake times of ${days.length} days, noon to noon. The values are listed below.` });
+      days.forEach((day, i) => {
+        const y = top + i * row;
+        root.append(svg('rect', { x: left, y: y + 1, width: plot, height: row - 3, class: 'reg-row' }));
+        if (i % 2 === (days.length - 1) % 2) {
+          root.append(svg('text', { x: left - 6, y: y + 10, 'text-anchor': 'end', class: 'chart-label', text: UI.fmtDate(day.date) }));
+        }
+        if (!day.hasData) root.append(svg('text', { x: left + plot / 2, y: y + 10, 'text-anchor': 'middle', class: 'chart-label', text: 'no data' }));
+        for (const [from, to] of day.asleep) {
+          root.append(svg('rect', { x: x(from), y: y + 1, width: Math.max(1, x(to) - x(from)), height: row - 3, class: 'reg-asleep' }, [
+            svg('title', { text: `${UI.fmtDate(day.date)}: asleep ${clock(from)} – ${clock(to)}` })]));
+        }
+      });
+      const bottom = top + days.length * row;
+      for (let min = 0; min <= 1440; min += 360) {
+        root.append(
+          svg('line', { x1: x(min), x2: x(min), y1: top, y2: bottom, class: 'chart-grid' }),
+          svg('text', {
+            x: x(min), y: bottom + 14, class: 'chart-label', 'text-anchor': min === 1440 ? 'end' : 'middle',
+            text: new Date(noon + min * 60000).toLocaleTimeString(undefined, { hour: 'numeric' }),
+          }),
+        );
+      }
+      root.append(svg('text', { x: left + plot / 2, y: bottom + 31, 'text-anchor': 'middle', class: 'chart-label', text: 'Time of day' }));
+      return root;
+    }));
+    card.append(UI.dataTable(['Day', 'Asleep'], () => [...days].reverse().map((d) => [UI.fmtDate(d.date),
+      d.hasData ? d.asleep.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(', ') : 'no data']), 'Asleep times per day'));
+    return card;
+  }
+
+  function spo2Card(samples) {
+    if (!samples.length) return UI.emptyCard('Overnight SpO₂', 'No oxygen readings during the latest night.');
+    const card = UI.card('Overnight SpO₂');
+    card.append(UI.lineChart({
+      title: 'SpO₂ during the latest night', unit: '%', time: true, x: samples.map((s) => Date.parse(s.ts)),
+      series: [{ name: 'SpO₂', values: samples.map((s) => s.value), cls: 'c-accent' }],
+    }));
+    return card;
+  }
+
+  function skinCard(rows) {
+    if (!rows.length) return UI.emptyCard('Skin temperature', 'No nightly skin temperature in this range.');
+    const card = UI.card('Skin temperature');
+    const dates = UI.calendarSeries(rows, (r) => r.value).map((p) => p.date);
+    const byDate = new Map(rows.map((r) => [r.date, r]));
+    card.append(UI.lineChart({
+      title: 'Nightly skin temperature', unit: '°C', x: dates,
+      series: [
+        { name: 'Nightly', values: dates.map((d) => byDate.get(d)?.value ?? null), cls: 'c-hr' },
+        { name: 'Baseline', values: dates.map((d) => byDate.get(d)?.baseline ?? null), cls: 'c-text', dash: true },
+      ],
+    }));
+    return card;
+  }
+
+  UI.registerTab('sleep', {
+    async load(api, { days }) {
+      const [sleep, insights] = await Promise.all([
+        UI.ok(api.getSleep({ days })), UI.ok(api.getCachedInsights({ days })),
+      ]);
+      // The stage-by-time segments come with the dashboard.
+      return { sleep, latest: insights?.dashboard.sleep.latest };
+    },
+    render(root, { sleep, latest }, ctx) {
+      const { nights, averages, regularity, spo2Night, skinTemp } = sleep;
+      const main = nights.filter((n) => n.start);
+      if (!nights.length && !skinTemp.length && !regularity.days.length) {
+        root.append(UI.emptyState('No sleep recorded in this range',
+          'Wear your tracker overnight. Your sleep timeline, stages, efficiency, regularity, overnight SpO₂ and skin temperature will then appear here.',
+          { big: true, icon: '☾' }));
+        return;
+      }
+      const night = main.at(-1);
+      // The same night's reported segments, when the dashboard has them.
+      const detailed = night && latest?.start === night.start ? { ...night, stageTimeline: latest.stageTimeline } : night;
+      const naps = nights.flatMap((n) => n.naps.map((nap) => ({ ...nap, date: n.date })));
+      const napCard = naps.length ? UI.card('Naps', { wide: true }) : null;
+      napCard?.append(UI.table(['Date', 'From', 'To', 'Asleep'], naps.reverse().map((n) => [
+        UI.fmtDate(n.date), UI.fmtClock(n.start), UI.fmtClock(n.end), UI.fmtDuration(n.asleepMin)]), 'Naps'));
+      root.append(
+        h('div', { class: 'grid charts' }, [
+          detailed ? nightCard(detailed) : null,
+          stageChart(main),
+          efficiencyChart(main),
+          averagesCard(averages),
+          spo2Card(spo2Night),
+          skinCard(skinTemp),
+          regularityCard(regularity, ctx),
+          napCard,
+        ]),
+      );
+    },
+  });
+}());

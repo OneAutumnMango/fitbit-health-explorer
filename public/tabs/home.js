@@ -1,0 +1,180 @@
+// Home: today's scores, last night, activity, the latest workout and one trend.
+(function () {
+  const { h } = UI;
+
+  // [value, label, source, unit, colour class]
+  const TRENDS = [
+    ['Scores', [
+      ['recovery', 'Recovery', 'scores', '', 'c-good'], ['sleep', 'Sleep score', 'scores', '', 'c-sleep'],
+      ['sri', 'Sleep regularity', 'scores', '', 'c-sleep'], ['load', 'Load (0–21)', 'scores', '', 'c-load'],
+      ['trimp', 'TRIMP', 'scores', '', 'c-load'], ['fitnessAge', 'Fitness age', 'scores', 'years', 'c-good'],
+      ['vo2', 'VO₂peak estimate', 'scores', 'mL/kg/min', 'c-good'],
+    ]],
+    ['Vitals', [
+      ['hrv', 'HRV', 'metrics', 'ms', 'c-accent'], ['restingHr', 'Resting heart rate', 'metrics', 'bpm', 'c-hr'],
+      ['spo2', 'SpO₂', 'metrics', '%', 'c-accent'], ['respiratoryRate', 'Respiratory rate', 'metrics', 'breaths/min', 'c-sleep'],
+    ]],
+    ['Activity', [
+      ['steps', 'Steps', 'metrics', 'steps', 'c-load'], ['activeEnergyKcal', 'Active energy', 'metrics', 'kcal', 'c-warn'],
+      ['hrAvg', 'Average heart rate', 'metrics', 'bpm', 'c-hr'], ['azmTotal', 'Active zone minutes', 'metrics', 'min', 'c-load'],
+      ['sleepAsleepMin', 'Time asleep', 'metrics', 'min', 'c-sleep'],
+    ]],
+  ];
+  const METRICS = TRENDS.flatMap(([, list]) => list);
+  let chosen = 'recovery';
+
+  function noticeBox(notice) {
+    const text = UI.noticeText(notice);
+    return text && h('div', { class: 'alert', role: 'note' }, [
+      h('span', { text: '⚠', 'aria-hidden': 'true' }),
+      h('p', {}, [`Heart rhythm: ${text} This app does not diagnose; talk to a doctor if you are concerned. `,
+        h('a', { href: '#rhythm', text: 'Open Heart rhythm' })]),
+    ]);
+  }
+
+  function scoreCards(scores, profile, ctx) {
+    const t = scores?.today;
+    const { recovery, sleep, load, fitnessAge: fit, hrvStatus: hrv } = t?.detail || {};
+    const loadMissing = load?.missing || [];
+    const fitMissing = fit?.missing || [];
+    const age = Number(profile?.age);
+    const to = (id, name) => ({ href: '#' + id, text: `${name} details →` });
+    const base = { openInfo: ctx.openInfo };
+    const settings = (value, missing) => (value == null && UI.needsSettings(missing) ? ctx.onSettings : null);
+    return h('div', { class: 'grid gauges' }, [
+      UI.hrvCard(hrv, { ...base, link: to('recovery', 'HRV') }),
+      UI.gaugeCard({
+        ...base, label: 'Recovery', infoKey: 'recovery', value: t?.recovery ?? null, max: 100,
+        category: recovery?.category, link: to('recovery', 'Recovery'),
+        subs: [t?.recovery == null ? 'Needs a few days of HRV, resting HR or sleep history' : null, 'app estimate'],
+      }),
+      UI.gaugeCard({
+        ...base, label: 'Sleep', infoKey: 'sleep', value: t?.sleep ?? null, max: 100, cls: 'ring-sleep',
+        link: to('sleep', 'Sleep'),
+        subs: [t?.sleep == null ? 'No sleep data for this day' : `${UI.fmtDuration(sleep?.asleepMin)} asleep`],
+      }),
+      UI.gaugeCard({
+        ...base, label: 'Load', infoKey: 'load', value: t?.load ?? null, max: 21, cls: 'ring-load',
+        link: to('training', 'Load'), onSettings: settings(t?.load, loadMissing),
+        subs: [t?.load != null ? `of 21 · TRIMP ${t.trimp}`
+          : loadMissing.length ? UI.missingText(loadMissing) : 'No load yet'],
+      }),
+      UI.gaugeCard({
+        ...base, label: 'Fitness age', infoKey: 'fitnessAge', value: t?.fitnessAge ?? null, max: 75, unit: 'yr',
+        cls: 'ring-high', link: to('training', 'Fitness'), onSettings: settings(t?.fitnessAge, fitMissing),
+        subs: t?.fitnessAge != null
+          ? [fit?.range ? `estimate · range ${fit.range.low}–${fit.range.high}` : 'estimate',
+            age > 0 ? `your age ${age}` : null]
+          : [fitMissing.length ? UI.missingText(fitMissing) : 'No estimate yet'],
+      }),
+    ]);
+  }
+
+  const linkTo = (card, id, text) => { card.append(h('a', { class: 'card-link', href: '#' + id, text })); return card; };
+
+  function lastNight(sleep) {
+    const card = UI.card('Last night’s sleep');
+    const s = sleep?.latest;
+    if (!s) card.append(UI.emptyState('No sleep recorded', 'Wear your tracker overnight and it will appear after the next sync.', { icon: '☾' }));
+    else {
+      card.append(
+        h('div', { class: 'value', text: UI.fmtDuration(s.asleepMin ?? s.durationMin) }, [h('span', { class: 'unit', text: 'asleep' })]),
+        h('p', { class: 'sub', text: `${UI.fmtDate(s.end)} · ${UI.fmtClock(s.start)} – ${UI.fmtClock(s.end)} · ${UI.fmtDuration(s.durationMin)} in bed` }),
+        UI.stageSummary(s.stages),
+      );
+    }
+    return linkTo(card, 'sleep', 'Sleep details →');
+  }
+
+  function seriesCard(title, metric, cls, unit, tab, linkText) {
+    const card = UI.card(title);
+    const latest = metric?.latest;
+    if (!latest) card.append(UI.emptyState('No data yet', `No ${title.toLowerCase()} in this range.`));
+    else {
+      card.append(
+        h('div', { class: 'value', text: latest.value.toLocaleString(undefined, { maximumFractionDigits: 1 }) }, [
+          h('span', { class: 'unit', text: unit })]),
+        h('p', { class: 'sub', text: UI.fmtDate(latest.date) }),
+        UI.sparkline([...metric.series].reverse(), cls, title) || '',
+      );
+    }
+    return linkTo(card, tab, linkText);
+  }
+
+  function latestWorkout(workout) {
+    const card = UI.card('Latest workout');
+    if (!workout) card.append(UI.emptyState('No workouts yet', 'Exercises your tracker records will show here.'));
+    else {
+      card.append(
+        h('div', { class: 'value small', text: workout.displayName || UI.titleCase(workout.type) || 'Workout' }),
+        h('p', { class: 'sub', text: `${UI.fmtDate(workout.start)} · ${UI.fmtClock(workout.start)}` }),
+        UI.stats([
+          UI.stat('Duration', UI.fmtDuration(workout.durationMin)),
+          UI.stat('Calories', UI.fmtNum(workout.calories), 'kcal'),
+          UI.stat('Average HR', UI.fmtNum(workout.avgHr), 'bpm'),
+        ]),
+      );
+    }
+    return linkTo(card, 'training', 'All workouts →');
+  }
+
+  function trendCard(trends) {
+    const card = UI.card(null, { wide: true });
+    const select = h('select', { id: 'trend-metric' }, TRENDS.map(([group, list]) => (
+      h('optgroup', { label: group }, list.map(([value, label]) => h('option', { value, text: label }))))));
+    select.value = chosen;
+    const body = h('div');
+    const draw = () => {
+      const [key, label, source, unit, cls] = METRICS.find((m) => m[0] === chosen);
+      const points = UI.calendarSeries(trends[source], (r) => r[key]);
+      const known = points.filter((p) => p.value != null);
+      const values = known.map((p) => p.value);
+      const summary = values.length ? UI.stats([
+        UI.stat('Latest', UI.fmtNum(values.at(-1)), unit),
+        UI.stat('Average', UI.fmtNum(values.reduce((a, b) => a + b, 0) / values.length), unit),
+        UI.stat('Range', `${UI.fmtNum(Math.min(...values))}–${UI.fmtNum(Math.max(...values))}`, unit),
+      ]) : '';
+      body.replaceChildren(summary, UI.lineChart({
+        title: label, unit, x: points.map((p) => p.date),
+        series: [{ name: label, values: points.map((p) => p.value), cls }],
+      }));
+    };
+    select.addEventListener('change', () => { chosen = select.value; draw(); });
+    card.append(h('label', { class: 'field' }, ['Measure', select]), body);
+    draw();
+    return card;
+  }
+
+  UI.registerTab('home', {
+    async load(api, { days }) {
+      const [insights, trends, workouts] = await Promise.all([
+        UI.ok(api.getCachedInsights({ days })), UI.ok(api.getTrends({ days })),
+        UI.ok(api.getWorkouts({ limit: 1, offset: 0 })),
+      ]);
+      return { insights, trends, workout: workouts.workouts[0] };
+    },
+    render(root, { insights, trends, workout }, ctx) {
+      if (!insights && !workout) {
+        root.append(UI.emptyState('No data to show yet',
+          'Your scores, sleep, activity and workouts appear here after the first sync. Wear the tracker, sync it with the Fitbit app, then choose Refresh now.',
+          { big: true, icon: '⌚' }));
+        return;
+      }
+      const { dashboard, scores, notice } = insights || {};
+      root.append(
+        noticeBox(notice) || '',
+        UI.section(scores?.date ? `Scores · ${UI.fmtDate(scores.date)}` : 'Scores'),
+        scoreCards(scores, dashboard?.profile, { ...ctx, onSettings: ctx.openSettings }),
+        UI.section('Latest'),
+        h('div', { class: 'grid' }, [
+          lastNight(dashboard?.sleep),
+          seriesCard('Steps', dashboard?.activity.steps, 'load', 'steps', 'activity', 'Activity details →'),
+          seriesCard('Resting heart rate', dashboard?.recovery.restingHeartRate, 'hr', 'bpm', 'recovery', 'Recovery details →'),
+          latestWorkout(workout),
+        ]),
+        UI.section('Trend'),
+        trendCard(trends),
+      );
+    },
+  });
+}());

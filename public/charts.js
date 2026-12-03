@@ -46,7 +46,7 @@
     if (min === max) { min -= 1; max += 1; }
     const raw = (max - min) / count;
     const power = 10 ** Math.floor(Math.log10(raw));
-    const step = power * [1, 2, 2.5, 5, 10].find((m) => m * power >= raw - 1e-12);
+    const step = power * (power >= 10 ? [1, 2, 2.5, 5, 10] : [1, 2, 5, 10]).find((m) => m * power >= raw - 1e-12);
     const ticks = [];
     const last = Math.ceil(max / step - 1e-9);
     for (let i = Math.floor(min / step + 1e-9); i <= last; i++) ticks.push(Number((i * step).toPrecision(12)));
@@ -276,10 +276,13 @@
     const box = h('div', { class: className });
     let width = 0;
     new ResizeObserver(() => {
-      const next = Math.floor(box.clientWidth);
-      if (!next || next === width) return;
-      width = next;
-      box.replaceChildren(...[draw(width)].flat());
+      // In the next frame: drawing changes the size being observed.
+      requestAnimationFrame(() => {
+        const next = Math.floor(box.clientWidth);
+        if (!next || next === width) return;
+        width = next;
+        box.replaceChildren(...[draw(width)].flat());
+      });
     }).observe(box);
     return box;
   }
@@ -360,7 +363,7 @@
   function lineChart({ title, unit = '', x, series, band, time = false, height = 220, yFormat = fmtNum }) {
     const all = [...series.flatMap((s) => s.values), ...(band ? [...band.low, ...band.high] : [])]
       .filter(Number.isFinite);
-    if (!all.length) return emptyState('No data yet', `There are no ${title.toLowerCase()} values in this range.`);
+    if (!all.length) return emptyState('No data yet', `${title}: nothing to chart in this range.`);
     const ticks = niceTicks(Math.min(...all), Math.max(...all), 4);
     const xText = time ? fmtClock : fmtDate;
     const format = time ? (t) => fmtClock(t) : (t) => t;
@@ -429,7 +432,7 @@
   function barChart({ title, unit = '', x, series, height = 220, yFormat = fmtNum, valueFormat = fmtNum }) {
     const totals = x.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
     const present = x.map((_, i) => series.some((s) => Number.isFinite(s.values[i])));
-    if (!present.some(Boolean)) return emptyState('No data yet', `There are no ${title.toLowerCase()} values in this range.`);
+    if (!present.some(Boolean)) return emptyState('No data yet', `${title}: nothing to chart in this range.`);
     const ticks = niceTicks(0, Math.max(...totals) || 1, 4);
 
     const draw = (width) => {
@@ -475,7 +478,7 @@
   // Small bars of the latest values; `points` oldest first.
   function sparkline(points, cls, label) {
     const values = points.map((p) => p.value).filter(Number.isFinite);
-    if (!values.length) return null;
+    if (values.length < 2) return null; // one bar shows no trend
     const max = Math.max(...values), min = Math.min(...values), range = max - min || 1;
     return h('div', {
       class: 'spark ' + cls, role: 'img',
@@ -557,7 +560,36 @@
     });
   }
 
+  // ---------- sleep stages ----------
+  // Stacked bottom to top in this order; the patterns tell them apart without colour.
+  const STAGES = [
+    { type: 'DEEP', name: 'Deep', cls: 'c-deep' },
+    { type: 'LIGHT', name: 'Light', cls: 'c-light', pattern: 'dots' },
+    { type: 'REM', name: 'REM', cls: 'c-rem', pattern: 'diagonal' },
+    { type: 'AWAKE', name: 'Awake', cls: 'c-awake', pattern: 'lines' },
+  ];
+
+  // A proportional bar of the stages with minutes and shares listed under it.
+  function stageSummary(stages = {}) {
+    const total = STAGES.reduce((sum, s) => sum + (stages[s.type] || 0), 0);
+    if (!total) return h('p', { class: 'sub', text: 'No sleep stages were reported.' });
+    const bar = h('div', { class: 'stage-bar', 'aria-hidden': 'true' }, STAGES.map((s) => {
+      const seg = h('div', { class: 'stage-seg ' + s.type });
+      seg.style.width = `${((stages[s.type] || 0) / total) * 100}%`;
+      return seg;
+    }));
+    const rows = STAGES.map((s) => {
+      const mins = stages[s.type] || 0;
+      const mark = svg('svg', { width: 14, height: 14, 'aria-hidden': 'true' }, filled({ width: 14, height: 14, rx: 3 }, s.cls, s.pattern));
+      return h('li', {}, [mark, h('span', { class: 'stage-name', text: s.name }),
+        h('span', { class: 'sub', text: `${Math.round((mins / total) * 100)}%` }),
+        h('span', { class: 'stage-min', text: fmtDuration(mins) })]);
+    });
+    return h('div', {}, [bar, h('ul', { class: 'stage-list' }, rows)]);
+  }
+
   const api = {
+    STAGES, stageSummary,
     fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, titleCase, relativeTime,
     niceTicks, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
     backfillText, trackerText, noticeText,
