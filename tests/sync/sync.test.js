@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const { DataStore } = require('../../src/store/db');
 const { addDays, todayISO } = require('../../src/core/baselines');
-const { buildRecords, computeSyncWindow, runSync } = require('../../src/sync/sync');
+const { buildRecords, computeSyncWindow, runSync, storeDashboard, isPermanent } = require('../../src/sync/sync');
 
 const sampleDashboard = {
   recovery: {
@@ -165,4 +165,212 @@ test('runSync: a nap older than the window does not replace a stored night', asy
   dash.sleep = { sessions: [{ start: `${old}T13:00:00Z`, end: `${old}T13:30:00Z`, durationMin: 30, asleepMin: 30, stages: {} }] };
   await runSync({ store: s, accessToken: 't', health: fakeHealth(dash) });
   assert.equal(s.getDailyMetric(old).sleepDurationMin, 420);
+});
+
+// ---- permanent refusals, sleep sessions ----
+const NOW = new Date('2026-06-22T12:00:30Z');
+const refusal = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+const night = (date, extra = {}) => ({
+  start: `${addDays(date, -1)}T23:00:00Z`, end: `${date}T06:00:00Z`, durationMin: 420, asleepMin: 400, stages: {}, ...extra,
+});
+const nap = (date, extra = {}) => ({
+  start: `${date}T09:00:00Z`, end: `${date}T11:00:00Z`, durationMin: 120, asleepMin: 110, stages: {}, ...extra,
+});
+
+test('isPermanent: only 400, 403 and 404', () => {
+  assert.deepEqual([400, 403, 404, 401, 429, 500, undefined].map((status) => isPermanent({ status })),
+    [true, true, true, false, false, false, false]);
+});
+
+test('runSync: a permanently refused metric is reported but does not hold the sync date', async () => {
+  for (const status of [400, 403, 404]) {
+    const s = freshStore();
+    const dash = dashboard();
+    dash.activity.steps = { error: 'no', status };
+    const r = await runSync({ store: s, accessToken: 't', health: fakeHealth(dash), now: NOW });
+    assert.deepEqual(r.failed, ['steps']);
+    assert.equal(s.getSyncState().lastSyncedDate, '2026-06-22');
+  }
+  const s = freshStore();
+  const dash = dashboard();
+  dash.activity.steps = { error: 'busy', status: 429 };
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dash), now: NOW });
+  assert.equal(s.getSyncState().lastSyncedDate, null);
+});
+
+test('storeDashboard: sleep sessions are stored and the main one fills the day', () => {
+  const s = freshStore();
+  const dash = { sleep: { sessions: [night('2026-06-22'), nap('2026-06-22', { main: true })] } };
+  const dates = storeDashboard(s, dash, { timeZone: 'UTC', from: '2026-06-20' });
+  assert.deepEqual(dates, ['2026-06-22']);
+  assert.equal(s.getSleepSessions('2026-06-22', '2026-06-22').length, 2);
+  assert.equal(s.getDailyMetric('2026-06-22').sleepDurationMin, 120);
+});
+
+test('storeDashboard: without a main session the longest non-nap wins, else the longest', () => {
+  const s = freshStore();
+  const sessions = [
+    nap('2026-06-21', { nap: true, durationMin: 500 }), night('2026-06-21', { durationMin: 300 }),
+    nap('2026-06-22', { nap: true }),
+    nap('2026-06-22', { nap: true, start: '2026-06-22T14:00:00Z', end: '2026-06-22T14:30:00Z', durationMin: 30 }),
+  ];
+  storeDashboard(s, { sleep: { sessions } }, { from: '2026-06-20' });
+  assert.equal(s.getDailyMetric('2026-06-21').sleepDurationMin, 300);
+  assert.equal(s.getDailyMetric('2026-06-22').sleepDurationMin, 120);
+});
+
+test('storeDashboard: the day uses stored sessions and dates outside the range are left alone', () => {
+  const s = freshStore();
+  s.upsertSleepSessions([night('2026-06-22', { main: true })], 'UTC');
+  s.upsertDailyMetric('2026-06-18', { sleepDurationMin: 400 });
+  storeDashboard(s, { sleep: { sessions: [nap('2026-06-22', { nap: true }), nap('2026-06-18')] } },
+    { from: '2026-06-20', to: '2026-06-22' });
+  assert.equal(s.getDailyMetric('2026-06-22').sleepDurationMin, 420);
+  assert.equal(s.getDailyMetric('2026-06-18').sleepDurationMin, 400);
+  assert.equal(s.getSleepSessions('2026-06-18', '2026-06-18').length, 1);
+});
+
+// ---- extra data types ----
+const HOUR = 3600000;
+function fakeFetchers({ fail = {}, results = {} } = {}) {
+  const calls = [];
+  const names = ['heartRate', 'steps', 'spo2', 'totals', 'skinTemperature', 'workouts', 'body', 'ecg', 'irregularRhythm', 'device'];
+  const fetchers = Object.fromEntries(names.map((name) => [name, async (...args) => {
+    calls.push([name, ...args]);
+    const error = typeof fail[name] === 'function' ? fail[name](...args) : fail[name];
+    if (error) throw error;
+    const value = results[name];
+    if (typeof value === 'function') return value(...args);
+    return value ?? (name === 'device' ? null : []);
+  }]));
+  const argsOf = (name) => calls.filter(([n]) => n === name).map(([, ...args]) => args);
+  return { fetchers, argsOf };
+}
+function extraHealth(options) {
+  const fake = fakeFetchers(options);
+  const tokens = [];
+  const health = { ...fakeHealth(dashboard()), createFetchers: (token) => { tokens.push(token); return fake.fetchers; } };
+  return { health, tokens, ...fake };
+}
+const sync = (store, health, now = NOW) => runSync({ store, accessToken: 't', health, now });
+
+test('runSync: extra types are fetched over their ranges and stored', async () => {
+  const s = freshStore();
+  s.setSyncState({ lastSyncedDate: '2026-06-22' });
+  const x = extraHealth({ results: {
+    totals: [{ date: '2026-06-21', distanceM: 2000, totalKcal: 2100, sedentaryMin: 600, activeMinutes: { LIGHT: 5 } }],
+    skinTemperature: [{ date: '2026-06-21', skinTempC: 34.1, skinTempBaselineC: 34 }],
+    workouts: [{ id: 'w', start: '2026-06-21T10:00:00Z' }],
+    body: [{ ts: '2026-06-01T08:00:00Z', weightKg: 70, heightCm: null }],
+    ecg: [{ id: 'e', start: '2026-06-21T10:00:00Z' }],
+    irregularRhythm: [{ id: 'i', start: '2026-06-21T10:00:00Z' }],
+    device: { name: 'Charge 6' },
+  } });
+  const r = await sync(s, x.health);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(x.tokens, ['t']);
+  for (const name of ['totals', 'skinTemperature', 'workouts']) {
+    assert.deepEqual(x.argsOf(name), [['2026-06-20', '2026-06-23']], name);
+  }
+  assert.deepEqual(x.argsOf('body'), [['2026-03-25', '2026-06-23']]);
+  assert.equal(x.argsOf('ecg')[0][0], '2026-06-20');
+  const day = s.getDailyMetric('2026-06-21');
+  assert.equal(day.distanceM, 2000);
+  assert.deepEqual(day.activeMinutes, { LIGHT: 5 });
+  assert.equal(day.skinTempC, 34.1);
+  assert.equal(day.skinTempBaselineC, 34);
+  assert.equal(s.countWorkouts(), 1);
+  assert.equal(s.getBody().length, 1);
+  assert.equal(s.getEcg().length, 1);
+  assert.equal(s.getIrn().length, 1);
+  assert.deepEqual(s.getSetting('tracker'), { name: 'Charge 6' });
+  assert.ok(s.getScores('2026-06-21'));
+});
+
+test('runSync: one extra type failing does not stop the others', async () => {
+  const names = {
+    totals: 'totals', skinTemperature: 'skinTemperature', workouts: 'workouts', body: 'body', ecg: 'ecg',
+    irregularRhythm: 'irregularRhythm', device: 'device', heartRate: 'heartRateSamples',
+    steps: 'stepSamples', spo2: 'spo2Samples',
+  };
+  for (const [method, label] of Object.entries(names)) {
+    const s = freshStore();
+    const x = extraHealth({ fail: { [method]: refusal(500) } });
+    const r = await sync(s, x.health);
+    assert.deepEqual(r.failed, [label]);
+    for (const other of Object.keys(names)) assert.ok(x.argsOf(other).length, `${other} after ${method}`);
+    assert.equal(s.getSyncState().lastSyncedDate, null, label);
+  }
+});
+
+test('runSync: a permanently refused extra type does not hold the sync date', async () => {
+  const s = freshStore();
+  const r = await sync(s, extraHealth({ fail: { ecg: refusal(403) } }).health);
+  assert.deepEqual(r.failed, ['ecg']);
+  assert.equal(s.getSyncState().lastSyncedDate, '2026-06-22');
+});
+
+// ---- intraday samples ----
+const hrRow = (minute) => ({ minute, avg: 60, min: 60, max: 60, n: 1 });
+const refreshed = (s) => s.setSyncState({ intradayRefreshed: '2026-06-22' });
+
+test('intraday: with nothing stored and no refresh due, starts at local yesterday', async () => {
+  const s = freshStore();
+  refreshed(s);
+  const x = extraHealth();
+  await runSync({ store: s, accessToken: 't', health: x.health, now: NOW, timeZone: 'Pacific/Auckland' });
+  // NOW is 2026-06-23 00:00 in Auckland, so the refresh is due again there.
+  assert.equal(x.argsOf('heartRate')[0][0], '2026-06-20T12:00:00.000Z');
+
+  const t = freshStore();
+  refreshed(t);
+  const y = extraHealth();
+  await sync(t, y.health);
+  assert.deepEqual(y.argsOf('steps'), [
+    ['2026-06-21T00:00:00.000Z', '2026-06-22T00:00:00.000Z'],
+    ['2026-06-22T00:00:00.000Z', '2026-06-22T12:00:30.000Z'],
+  ]);
+});
+
+test('intraday: resumes two hours before the newest sample, floored to the minute', async () => {
+  const s = freshStore();
+  refreshed(s);
+  s.upsertSpo2([{ ts: '2026-06-22T09:15:42Z', value: 96 }]);
+  const x = extraHealth();
+  await sync(s, x.health);
+  assert.deepEqual(x.argsOf('spo2'), [['2026-06-22T07:15:00.000Z', '2026-06-22T12:00:30.000Z']]);
+});
+
+test('intraday: once a day re-fetches from two days ago, without leaving a gap', async () => {
+  const s = freshStore();
+  s.upsertHrMinutes([hrRow('2026-06-22T11:00Z')]);
+  s.upsertStepMinutes([{ minute: '2026-06-17T11:00Z', steps: 5 }]);
+  const x = extraHealth();
+  await sync(s, x.health);
+  assert.equal(x.argsOf('heartRate')[0][0], '2026-06-20T00:00:00.000Z');
+  assert.equal(x.argsOf('steps')[0][0], '2026-06-17T09:00:00.000Z');
+  const chunks = x.argsOf('steps');
+  chunks.forEach(([from, to], i) => {
+    assert.ok(Date.parse(to) - Date.parse(from) <= 24 * HOUR);
+    if (i) assert.equal(from, chunks[i - 1][1]);
+  });
+  assert.equal(chunks.at(-1)[1], NOW.toISOString());
+  assert.equal(s.getSyncState().intradayRefreshed, '2026-06-22');
+
+  const again = extraHealth();
+  await sync(s, again.health);
+  assert.equal(again.argsOf('heartRate')[0][0], '2026-06-22T09:00:00.000Z');
+});
+
+test('intraday: each chunk is stored before the next, and a failure keeps the refresh due', async () => {
+  const s = freshStore();
+  const x = extraHealth({
+    fail: { heartRate: (from) => (from.startsWith('2026-06-21') ? refusal(500) : null) },
+    results: { heartRate: (from) => [hrRow(`${from.slice(0, 16)}Z`)] },
+  });
+  const r = await sync(s, x.health);
+  assert.deepEqual(r.failed, ['heartRateSamples']);
+  assert.equal(x.argsOf('heartRate').length, 2);
+  assert.equal(s.newestSample('hr'), '2026-06-20T00:00Z');
+  assert.equal(s.getSyncState().intradayRefreshed, undefined);
 });

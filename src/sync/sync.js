@@ -2,8 +2,50 @@
 // local store and rescores. Builds one flat record per calendar date from the
 // getDashboard() output, so there is a single fetch path.
 const scoring = require('../core/scoring');
-const { localDate } = require('../core/dates');
-const { addDays, todayISO } = require('../core/baselines');
+const { localDate, dayBounds } = require('../core/dates');
+const { addDays } = require('../core/baselines');
+
+const MINUTE = 60000;
+const DAY = 24 * 60 * MINUTE;
+const OVERLAP = 120 * MINUTE; // samples can arrive this late
+// Intraday data: [fetcher, store method, newestSample kind, name in `failed`].
+const INTRADAY = [
+  ['heartRate', 'upsertHrMinutes', 'hr', 'heartRateSamples'],
+  ['steps', 'upsertStepMinutes', 'steps', 'stepSamples'],
+  ['spo2', 'upsertSpo2', 'spo2', 'spo2Samples'],
+];
+
+// Google will go on refusing this request, so there is no point in retrying it.
+const isPermanent = (error) => [400, 403, 404].includes(error.status);
+
+// The session that stands for a date: the main one, else the longest night,
+// else the longest nap.
+function mainSleep(sessions) {
+  const rank = (s) => (s.main ? 2 : s.nap ? 0 : 1);
+  return [...sessions].sort((a, b) => rank(b) - rank(a) || (b.durationMin || 0) - (a.durationMin || 0))[0];
+}
+
+function sleepFields(s) {
+  return {
+    sleepDurationMin: s.durationMin,
+    sleepAsleepMin: s.asleepMin,
+    sleepEfficiency: s.durationMin ? Math.round((s.asleepMin / s.durationMin) * 100) : null,
+    sleepStages: s.stages,
+    sleepStageTimeline: s.stageTimeline,
+    sleepStart: s.start,
+    sleepEnd: s.end,
+  };
+}
+
+// Sessions grouped by their `date` -> { date: sleep fields of that date }.
+function sleepByDate(sessions) {
+  const byDate = new Map();
+  for (const s of sessions) {
+    if (!byDate.has(s.date)) byDate.set(s.date, []);
+    byDate.get(s.date).push(s);
+  }
+  return Object.fromEntries([...byDate].map(([date, list]) => [date, sleepFields(mainSleep(list))]));
+}
 
 // Flatten a getDashboard() result into { 'YYYY-MM-DD': {metric record} }.
 // Exported for unit testing with synthetic dashboards (no network needed).
@@ -28,27 +70,25 @@ function buildRecords(dash, { timeZone = 'UTC' } = {}) {
     put(p.date, { azmTotal: p.total, azmFat: p.fat, azmCardio: p.cardio, azmPeak: p.peak }));
 
   // Attribute each sleep session to its wake (end) date.
-  // The longest session of a date wins, so a nap never replaces the night.
-  const longestFirst = [...(dash.sleep?.sessions || [])]
-    .sort((a, b) => (b.durationMin || 0) - (a.durationMin || 0));
-  const seen = new Set();
-  longestFirst.forEach((s) => {
-    const date = s.end ? localDate(s.end, timeZone) : null;
-    if (seen.has(date)) return;
-    seen.add(date);
-    const efficiency = s.durationMin ? Math.round((s.asleepMin / s.durationMin) * 100) : null;
-    put(date, {
-      sleepDurationMin: s.durationMin,
-      sleepAsleepMin: s.asleepMin,
-      sleepEfficiency: efficiency,
-      sleepStages: s.stages,
-      sleepStageTimeline: s.stageTimeline,
-      sleepStart: s.start,
-      sleepEnd: s.end,
-    });
-  });
+  const sessions = (dash.sleep?.sessions || []).filter((session) => session.end)
+    .map((session) => ({ ...session, date: localDate(session.end, timeZone) }));
+  for (const [date, fields] of Object.entries(sleepByDate(sessions))) put(date, fields);
 
   return records;
+}
+
+// Persist a dashboard's daily records and sleep sessions. The sleep fields of
+// each date in [from, to] (inclusive, `to` optional) come from all the sessions
+// stored for it; other dates keep what they have, because a fetch may hold only
+// part of their sleep. Returns the dates written.
+function storeDashboard(store, dash, { timeZone = 'UTC', from, to } = {}) {
+  const records = buildRecords({ ...dash, sleep: undefined }, { timeZone });
+  store.upsertSleepSessions(dash.sleep?.sessions || [], timeZone);
+  for (const [date, fields] of Object.entries(sleepByDate(store.getSleepSessions(from, to)))) {
+    records[date] = { ...records[date], ...fields };
+  }
+  store.upsertManyDailyMetrics(records);
+  return Object.keys(records);
 }
 
 // The dates to (re)fetch: from the last complete sync, always covering the last
@@ -83,29 +123,79 @@ function firstDevice(dash) {
     || null;
 }
 
+// Run one fetch-and-store task, noting a failure instead of stopping the sync.
+async function attempt(name, errors, task) {
+  try {
+    await task();
+    return true;
+  } catch (error) {
+    console.log(`[sync ${new Date().toISOString()}] "${name}" failed: ${error.message}`);
+    errors.push({ name, status: error.status });
+    return false;
+  }
+}
+
+// The data types outside the dashboard, over the dates [from, tomorrow).
+async function syncExtras({ store, fetchers, from, today, errors }) {
+  const tomorrow = addDays(today, 1);
+  const mergeDaily = (rows) => store.upsertManyDailyMetrics(
+    Object.fromEntries(rows.map(({ date, ...fields }) => [date, fields])));
+  const tasks = {
+    totals: async () => mergeDaily(await fetchers.totals(from, tomorrow)),
+    skinTemperature: async () => mergeDaily(await fetchers.skinTemperature(from, tomorrow)),
+    workouts: async () => store.upsertWorkouts(await fetchers.workouts(from, tomorrow)),
+    body: async () => store.upsertBody(await fetchers.body(addDays(today, -89), tomorrow)),
+    ecg: async () => store.upsertEcg(await fetchers.ecg(from)),
+    irregularRhythm: async () => store.upsertIrn(await fetchers.irregularRhythm()),
+    device: async () => {
+      const tracker = await fetchers.device();
+      if (tracker) store.setSetting('tracker', tracker);
+    },
+  };
+  for (const [name, task] of Object.entries(tasks)) await attempt(name, errors, task);
+}
+
+// Fetch new samples up to `now`, in chunks of at most a day, each stored before
+// the next is fetched. Once per local day, go back to the start of two days ago.
+// Returns true when that daily re-fetch was due and fully succeeded.
+async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
+  const refresh = store.getSyncState().intradayRefreshed !== today;
+  const startOf = (daysAgo) => Date.parse(dayBounds(addDays(today, -daysAgo), timeZone)[0]);
+  let complete = true;
+  for (const [fetcher, upsert, kind, name] of INTRADAY) {
+    const newest = store.newestSample(kind);
+    let start = newest
+      ? Math.floor((Date.parse(newest) - OVERLAP) / MINUTE) * MINUTE
+      : startOf(1);
+    // The earlier of the two, so that no gap is left behind the newest sample.
+    if (refresh) start = Math.min(start, startOf(2));
+    const ok = await attempt(name, errors, async () => {
+      for (let from = start; from < now.getTime(); from += DAY) {
+        const to = Math.min(from + DAY, now.getTime());
+        store[upsert](await fetchers[fetcher](new Date(from).toISOString(), new Date(to).toISOString()));
+      }
+    });
+    complete = complete && ok;
+  }
+  return refresh && complete;
+}
+
 // Fetch the sync window, persist it and rescore. `timeZone` overrides the
 // account's zone. `health` is the API client (injected for tests).
-async function runSync({ store, accessToken, health, timeZone = null }) {
+async function runSync({ store, accessToken, health, timeZone = null, now = new Date() }) {
   const fetchedZone = timeZone ? null : await health.getTimeZone({ accessToken });
   const zone = timeZone || fetchedZone || store.getSetting('timeZone') || 'UTC';
-  const { fetchStart, today, days } = computeSyncWindow(store, { today: todayISO(zone) });
-  const dash = await health.getDashboard({ days, accessToken, timeZone: zone });
+  const { fetchStart, today, days } = computeSyncWindow(store, { today: localDate(now, zone) });
+  const dash = await health.getDashboard({ days, accessToken, timeZone: zone, now });
 
   const results = metricResults(dash);
-  const failed = results.filter(([, result]) => result.error).map(([name]) => name);
-  if (failed.length === results.length) {
+  const errors = results.filter(([, result]) => result.error)
+    .map(([name, result]) => ({ name, status: result.status }));
+  if (errors.length === results.length) {
     throw new Error(`Could not fetch any data: ${results[0]?.[1].error || 'empty response'}`);
   }
 
-  const records = buildRecords(dash, { timeZone: zone });
-  // Sleep is paged by session count, so a date before the window may be cut off
-  // after its nap. Leave what is already stored for those dates.
-  for (const [date, record] of Object.entries(records)) {
-    if (date >= fetchStart) continue;
-    for (const key of Object.keys(record)) if (key.startsWith('sleep')) delete record[key];
-    if (Object.keys(record).length === 1) delete records[date];
-  }
-  store.upsertManyDailyMetrics(records);
+  const dates = storeDashboard(store, dash, { timeZone: zone, from: fetchStart });
 
   if (fetchedZone) store.setSetting('timeZone', fetchedZone);
   if (dash.profile && !dash.profile.error) store.setSetting('profile', dash.profile);
@@ -113,14 +203,23 @@ async function runSync({ store, accessToken, health, timeZone = null }) {
   const device = firstDevice(dash);
   if (device) store.setSetting('device', device);
 
-  // An incomplete run keeps lastSyncedDate, so the window is fetched again.
+  let refreshed = false;
+  if (health.createFetchers) {
+    const fetchers = health.createFetchers(accessToken);
+    await syncExtras({ store, fetchers, from: fetchStart, today, errors });
+    refreshed = await syncIntraday({ store, fetchers, timeZone: zone, today, now, errors });
+  }
+
+  // An incomplete run keeps lastSyncedDate, so the window is fetched again. A
+  // permanent refusal would never complete, so it does not count.
   store.setSyncState({
     lastSyncAt: new Date().toISOString(),
-    ...(failed.length ? {} : { lastSyncedDate: today }),
+    ...(errors.every(isPermanent) ? { lastSyncedDate: today } : {}),
+    ...(refreshed ? { intradayRefreshed: today } : {}),
   });
   scoring.recomputeAll(store);
 
-  return { datesWritten: Object.keys(records).length, failed };
+  return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }
 
-module.exports = { buildRecords, computeSyncWindow, runSync };
+module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, isPermanent };
