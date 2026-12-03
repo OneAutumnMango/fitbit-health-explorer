@@ -2,7 +2,7 @@
 // to the local data store. Builds one flat record per calendar date from the
 // already-proven getDashboard() output, so there is a single fetch path.
 const health = require('./health-client');
-const { getStore } = require('./data-store');
+const { getStore } = require('./db');
 
 // Flatten a getDashboard() result into { 'YYYY-MM-DD': {metric record} }.
 // Exported for unit testing with synthetic dashboards (no network needed).

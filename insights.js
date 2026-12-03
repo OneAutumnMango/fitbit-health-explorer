@@ -3,7 +3,7 @@
 const health = require('./health-client');
 const sync = require('./sync');
 const scoring = require('./scoring');
-const { getStore } = require('./data-store');
+const { getStore } = require('./db');
 const { addDays, todayISO } = require('./baselines');
 
 // How much history we retain locally for baselines + 90-day trends.

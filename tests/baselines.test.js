@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DataStore } = require('../data-store');
+const { DataStore } = require('../db');
 const { computeBaselines, stats, zScore, addDays } = require('../baselines');
 
 function freshStore() {

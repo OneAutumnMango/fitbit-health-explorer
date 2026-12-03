@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DataStore } = require('../data-store');
+const { DataStore } = require('../db');
 const { addDays, todayISO } = require('../baselines');
 const { buildDashboardFromStore, refreshCachedScoresIfNeeded, computeSyncWindow } = require('../insights');
 
