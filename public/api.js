@@ -20,6 +20,10 @@
         const synced = await post('/api/sync');
         return synced.success ? getCachedInsights(opts) : synced;
       },
+      getSettings: () => call('/api/settings'),
+      saveSettings: (settings) => call('/api/settings', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
+      }),
       getTrends: ({ days: n }) => call('/api/trends' + days(n)),
       startAuth: () => call('/api/auth/start'),
       completeAuth: (url) => post('/api/auth/complete', { url }),

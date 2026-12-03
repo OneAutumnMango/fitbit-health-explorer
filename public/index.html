@@ -24,6 +24,7 @@
         <option value="90">Last 90 days</option>
       </select>
       <button class="btn-ghost icon-btn" id="theme-toggle" title="Toggle light / dark">🌙</button>
+      <button class="btn-ghost" id="settings-btn">Settings</button>
       <button class="btn-ghost" id="refresh-btn" disabled>Refresh now</button>
       <button class="btn-primary" id="login-btn">Connect with Google</button>
       <button class="btn-ghost" id="logout-btn" hidden>Disconnect</button>
@@ -39,7 +40,7 @@
     </div>
 
     <div id="dashboard" hidden>
-      <div class="section-title">Today · scores</div>
+      <div class="section-title" id="scores-title">Scores</div>
       <div class="grid gauges" id="scores-grid"></div>
 
       <div class="section-title trends-head">
@@ -48,10 +49,12 @@
           <select id="trend-metric">
             <optgroup label="Scores">
               <option value="recovery" selected>Recovery</option>
-              <option value="bioAge">Physio age</option>
               <option value="sleep">Sleep score</option>
-              <option value="strain">Strain</option>
-              <option value="readiness">Readiness</option>
+              <option value="sri">Sleep regularity</option>
+              <option value="load">Load (0–21)</option>
+              <option value="trimp">TRIMP</option>
+              <option value="fitnessAge">Fitness age</option>
+              <option value="vo2">VO₂peak estimate</option>
             </optgroup>
             <optgroup label="Vitals">
               <option value="hrv">HRV (ms)</option>
@@ -101,6 +104,60 @@
     </div>
   </div>
 
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-backdrop" id="settings-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <button class="modal-close" id="settings-close" aria-label="Close">✕</button>
+      <h2 id="settings-title">Settings</h2>
+      <p>Used by the scores. Saving recalculates your history.</p>
+      <form id="settings-form" class="settings-form">
+        <label>Sex (used by the load and fitness equations)
+          <select id="set-sex">
+            <option value="">Not set</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+          </select>
+        </label>
+        <label>Waist (cm, 40–200)
+          <input id="set-waist" type="number" min="40" max="200" step="any" />
+        </label>
+        <label>How often do you exercise?
+          <select id="set-frequency">
+            <option value="">Not set</option>
+            <option value="0">Almost never or less than once a week</option>
+            <option value="1">Once a week</option>
+            <option value="2">2-3 times a week</option>
+            <option value="3">Almost every day</option>
+          </select>
+        </label>
+        <label>How long is your workout each time?
+          <select id="set-duration">
+            <option value="">Not set</option>
+            <option value="1">Under 30 minutes</option>
+            <option value="1.5">30 minutes or more</option>
+          </select>
+        </label>
+        <label>How hard do you exercise?
+          <select id="set-intensity">
+            <option value="">Not set</option>
+            <option value="0">I take it easy without breathing hard or sweating</option>
+            <option value="5">Little hard breathing and sweating</option>
+            <option value="10">I go all out</option>
+          </select>
+        </label>
+        <label>Max heart rate (bpm, 100–230)
+          <input id="set-maxhr" type="number" min="100" max="230" step="any" />
+          <span class="hint" id="maxhr-hint"></span>
+        </label>
+        <label>Sleep need (minutes, 240–720)
+          <input id="set-sleep" type="number" min="240" max="720" step="any" />
+        </label>
+        <button class="btn-primary" type="submit" id="settings-save">Save</button>
+      </form>
+      <p id="settings-message" class="err" role="alert"></p>
+    </div>
+  </div>
+
   <div id="connect-modal" class="modal" hidden>
     <div class="modal-backdrop" id="connect-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="connect-title">
@@ -116,6 +173,7 @@
     </div>
   </div>
 
+  <script src="info-content.js"></script>
   <script src="api.js"></script>
   <script src="renderer.js"></script>
 </body>

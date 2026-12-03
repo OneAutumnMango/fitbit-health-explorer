@@ -306,7 +306,7 @@ function renderRecovery(rec) {
   grid.replaceChildren();
   const defs = [
     ['Resting HR', '💗', rec.restingHeartRate, ''],
-    ['HRV', '📊', rec.hrv, 'strain'],
+    ['HRV', '📊', rec.hrv, 'load'],
     ['SpO₂', '🫁', rec.spo2, ''],
     ['Respiratory Rate', '😮‍💨', rec.respiratoryRate, 'sleep'],
   ];
@@ -328,7 +328,7 @@ function renderActivity(act) {
   grid.replaceChildren();
 
   // Steps
-  pushSeriesCard(grid, 'Steps', '👟', act.steps, 'strain');
+  pushSeriesCard(grid, 'Steps', '👟', act.steps, 'load');
   // Active energy
   pushSeriesCard(grid, 'Active Energy', '🔥', act.activeEnergy, '');
 
@@ -356,7 +356,7 @@ function renderActivity(act) {
       label: 'Active Zone Min', icon: '🏃',
       value: l ? l.total : null, unit: 'min',
       sub: l ? `fat ${l.fat} · cardio ${l.cardio} · peak ${l.peak}` : 'no data',
-      series: azm.series, valueKey: 'total', variant: 'strain',
+      series: azm.series, valueKey: 'total', variant: 'load',
     }));
   }
 }
@@ -466,7 +466,6 @@ function renderProfile(p) {
 }
 
 function round(v) { return typeof v === 'number' ? Math.round(v * 10) / 10 : v; }
-function fmtYears(v) { return typeof v === 'number' ? round(v).toFixed(1) : '—'; }
 
 // ---------- score gauges ----------
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -476,313 +475,280 @@ function svgEl(tag, attrs) {
   return el;
 }
 
-const CAT_COLOR = {
-  low: getCss('--recovery-low'), moderate: getCss('--recovery-mid'), high: getCss('--recovery-high'),
-  light: getCss('--strain'), 'all-out': getCss('--strain'),
-};
 function getCss(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 }
+const CAT_VAR = { low: '--recovery-low', moderate: '--recovery-mid', high: '--recovery-high' };
+const HRV_TEXT = {
+  below: { label: 'below', cat: 'low', advice: 'Go easier' },
+  within: { label: 'within', cat: 'high', advice: 'Train as planned' },
+  above: { label: 'above', cat: 'moderate', advice: '' },
+};
+// What each missing input is called, and whether Settings can supply it.
+const MISSING = {
+  sex: ['sex', true], waist: ['waist size', true], activity: ['activity answers', true],
+  age: ['age from your Google profile', false], restingHr: ['resting heart rate', false],
+  maxHr: ['max heart rate or profile age', true], heartRate: ['heart rate samples for this day', false],
+};
+const missingText = (keys) => 'Needs ' + keys.map((k) => MISSING[k]?.[0] || k).join(', ');
 
-function gaugeCard({ label, value, max, unit, category, colorVar, sub, infoKey }) {
+function labelRow(label, infoKey) {
+  const row = h('div', { class: 'label' }, [h('span', { text: label })]);
+  const info = h('button', { class: 'info-btn', title: `About ${label}`, text: 'ⓘ' });
+  info.addEventListener('click', (e) => { e.stopPropagation(); openScoreInfo(infoKey); });
+  row.appendChild(info);
+  return row;
+}
+
+// A ring filled to value/max with `text` in the middle; "n/a" without a value.
+function gaugeCard({ label, infoKey, value, max, text, unit, category, color, subs = [], needsSettings }) {
   const card = h('div', { class: 'gauge-card' });
-  const labelRow = h('div', { class: 'label' }, [h('span', { text: label })]);
-  if (infoKey) {
-    const info = h('button', { class: 'info-btn', title: `About ${label}`, text: 'ⓘ' });
-    info.addEventListener('click', (e) => { e.stopPropagation(); openScoreInfo(infoKey); });
-    labelRow.appendChild(info);
-  }
-  card.appendChild(labelRow);
+  card.appendChild(labelRow(label, infoKey));
 
   const ring = h('div', { class: 'gauge-ring' });
   const size = 132, stroke = 12, r = (size - stroke) / 2, cx = size / 2;
   const circ = 2 * Math.PI * r;
   const svg = svgEl('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}` });
   svg.appendChild(svgEl('circle', { cx, cy: cx, r, fill: 'none', stroke: getCss('--track'), 'stroke-width': stroke }));
+  ring.appendChild(svg);
+  const center = h('div', { class: 'gauge-center' });
 
   if (value != null) {
     const frac = Math.max(0, Math.min(1, value / max));
-    const color = colorVar || CAT_COLOR[category] || getCss('--accent');
-    const prog = svgEl('circle', {
-      cx, cy: cx, r, fill: 'none', stroke: color, 'stroke-width': stroke,
-      'stroke-linecap': 'round', 'stroke-dasharray': circ.toFixed(2),
+    svg.appendChild(svgEl('circle', {
+      cx, cy: cx, r, fill: 'none', stroke: color || getCss(CAT_VAR[category] || '--accent'),
+      'stroke-width': stroke, 'stroke-linecap': 'round', 'stroke-dasharray': circ.toFixed(2),
       'stroke-dashoffset': (circ * (1 - frac)).toFixed(2),
-    });
-    ring.appendChild(svg);
-    svg.appendChild(prog);
-    const center = h('div', { class: 'gauge-center' });
-    const num = h('div', { class: 'num', text: String(value) });
+    }));
+    const num = h('div', { class: text ? 'num word' : 'num', text: text || String(value) });
     if (unit) num.appendChild(h('span', { class: 'u', text: ' ' + unit }));
     center.appendChild(num);
-    if (category) center.appendChild(h('div', { class: 'cat cat-' + (colorVar ? 'strain' : category), text: category }));
-    ring.appendChild(center);
+    if (category) center.appendChild(h('div', { class: 'cat cat-' + category, text: category }));
   } else {
     card.classList.add('empty-gauge');
-    ring.appendChild(svg);
-    const center = h('div', { class: 'gauge-center' }, [h('div', { class: 'num', text: 'n/a' })]);
-    ring.appendChild(center);
+    center.appendChild(h('div', { class: 'num', text: 'n/a' }));
   }
+  ring.appendChild(center);
   card.appendChild(ring);
-  if (sub) card.appendChild(h('div', { class: 'gsub', text: sub }));
+  for (const sub of subs) if (sub) card.appendChild(h('div', { class: 'gsub', text: sub }));
+  if (needsSettings) {
+    const button = h('button', { class: 'btn-ghost gauge-action', text: 'Open settings' });
+    button.addEventListener('click', openSettings);
+    card.appendChild(button);
+  }
   return card;
 }
 
-function bioAgeCard({ age, profileAge, ageDelta, paceOfAging }) {
-  const card = h('div', { class: 'gauge-card bio-age-card' });
-  const labelRow = h('div', { class: 'label' }, [h('span', { text: 'Physio Age' })]);
-  const info = h('button', { class: 'info-btn', title: 'About Physio Age', text: 'ⓘ' });
-  info.addEventListener('click', (e) => { e.stopPropagation(); openScoreInfo('bioAge'); });
-  labelRow.appendChild(info);
-  card.appendChild(labelRow);
+const hasSettingsGap = (keys) => keys.some((k) => MISSING[k]?.[1]);
 
-  const orb = h('div', { class: 'bio-orb' });
-  if (age != null) {
-    orb.appendChild(h('div', { class: 'bio-value', text: fmtYears(age) }));
-    orb.appendChild(h('div', { class: 'bio-label', text: 'WHOOP-STYLE AGE' }));
-  } else {
-    orb.appendChild(h('div', { class: 'bio-value', text: 'n/a' }));
-    orb.appendChild(h('div', { class: 'bio-label', text: 'NEEDS DATA' }));
-    card.classList.add('empty-gauge');
-  }
-  card.appendChild(orb);
-
-  let ageLine = profileAge != null ? `chronological ${round(profileAge)}` : 'profile age unavailable';
-  if (ageDelta != null) {
-    if (ageDelta > 0.05) ageLine = `${Math.abs(ageDelta).toFixed(1)} years younger`;
-    else if (ageDelta < -0.05) ageLine = `${Math.abs(ageDelta).toFixed(1)} years older`;
-    else ageLine = 'same as chronological age';
-  }
-  card.appendChild(h('div', { class: 'gsub', text: ageLine }));
-  if (paceOfAging != null) {
-    card.appendChild(h('div', { class: 'bio-pace', text: `${fmtYears(paceOfAging)}x pace of aging` }));
-  }
-  return card;
+function hrvCard(d) {
+  const state = d && HRV_TEXT[d.status];
+  let subs;
+  if (state) {
+    subs = [state.advice, `7-day mean ${d.mean7Ms} ms`, `normal ${d.lowMs}–${d.highMs} ms`];
+  } else if (d) {
+    subs = [
+      d.mean7Ms != null ? `7-day mean ${d.mean7Ms} ms` : `${d.readings} of 4 readings in the last 7 days`,
+      d.lowMs != null ? `normal ${d.lowMs}–${d.highMs} ms` : `${d.baselineReadings} of 14 baseline readings`,
+    ];
+  } else subs = ['No HRV scores yet'];
+  return gaugeCard({
+    label: 'HRV status', infoKey: 'hrvStatus', value: state ? 1 : null, max: 1,
+    text: state?.label, color: state && getCss(CAT_VAR[state.cat]), subs,
+  });
 }
 
 function renderScores(scores, profile) {
-  const grid = $('scores-grid');
-  grid.replaceChildren();
   const t = scores && scores.today;
-  const detail = t && t.detail;
-  const profileAgeNum = Number(profile && profile.age);
-  const profileAge = Number.isFinite(profileAgeNum) ? profileAgeNum : null;
-  lastScoreDetail = detail || null; // for the info modal
-  lastProfileAge = profileAge;
+  const detail = (t && t.detail) || {};
+  lastScoreDetail = detail; // for the info modal
+  const age = Number(profile && profile.age);
+  lastProfileAge = Number.isFinite(age) && age > 0 ? age : null;
+  $('scores-title').textContent = scores?.date ? `Scores · ${fmtDate(scores.date)}` : 'Scores';
 
-  const bio = detail && detail.bioAge
-    ? detail.bioAge
-    : {
-        value: t ? t.bioAge : null,
-        paceOfAging: t ? t.paceOfAging : null,
-        profileAge,
-        ageDelta: profileAge != null && t && t.bioAge != null ? round(profileAge - t.bioAge) : null,
-      };
+  // Rows saved by an older version have none of these fields.
+  const { recovery, sleep, load, fitnessAge: fit, hrvStatus: hrv } = detail;
+  const loadMissing = load?.missing || [];
+  const fitMissing = fit?.missing || [];
 
-  grid.appendChild(bioAgeCard({
-    age: bio.value,
-    profileAge: bio.profileAge != null ? bio.profileAge : profileAge,
-    ageDelta: bio.ageDelta,
-    paceOfAging: bio.paceOfAging,
-  }));
-
-  grid.appendChild(gaugeCard({
-    label: 'Recovery', value: t ? t.recovery : null, max: 100, unit: '%', infoKey: 'recovery',
-    category: detail?.recovery?.category,
-    sub: t && t.recovery == null ? 'needs ~2 wks history' : 'HRV · RHR · sleep',
-  }));
-  grid.appendChild(gaugeCard({
-    label: 'Sleep', value: t ? t.sleep : null, max: 100, unit: '%', infoKey: 'sleep',
-    category: detail?.sleep?.category,
-    sub: detail?.sleep?.components ? `${fmtDuration(detail.sleep.components.asleepMin)} asleep` : 'duration · quality',
-  }));
-  grid.appendChild(gaugeCard({
-    label: 'Strain', value: t ? t.strain : null, max: 21, infoKey: 'strain',
-    category: detail?.strain?.category, colorVar: getCss('--strain'),
-    sub: detail?.strain?.category ? detail.strain.category : 'cardio load',
-  }));
-  grid.appendChild(gaugeCard({
-    label: 'Readiness', value: t ? t.readiness : null, max: 100, unit: '%', infoKey: 'readiness',
-    category: detail?.readiness?.category,
-    sub: 'recovery + sleep',
-  }));
+  $('scores-grid').replaceChildren(
+    hrvCard(hrv),
+    gaugeCard({
+      label: 'Recovery', infoKey: 'recovery', value: t?.recovery ?? null, max: 100, category: recovery?.category,
+      subs: [t?.recovery == null ? 'Needs a few days of HRV, resting HR or sleep history' : null, 'app estimate'],
+    }),
+    gaugeCard({
+      label: 'Sleep', infoKey: 'sleep', value: t?.sleep ?? null, max: 100, color: getCss('--sleep'),
+      subs: [t?.sleep == null ? 'No sleep data for this day' : `${fmtDuration(sleep?.asleepMin)} asleep`],
+    }),
+    gaugeCard({
+      label: 'Load', infoKey: 'load', value: t?.load ?? null, max: 21, color: getCss('--load'),
+      subs: [t?.load != null ? `of 21 · TRIMP ${t.trimp}`
+        : loadMissing.length ? missingText(loadMissing) : 'No load yet'],
+      needsSettings: t?.load == null && hasSettingsGap(loadMissing),
+    }),
+    gaugeCard({
+      label: 'Fitness age', infoKey: 'fitnessAge', value: t?.fitnessAge ?? null, max: 75, unit: 'yr',
+      color: getCss('--recovery-high'),
+      subs: t?.fitnessAge != null
+        ? [fit?.range ? `estimate · range ${fit.range.low}–${fit.range.high}` : 'estimate',
+          lastProfileAge != null ? `your age ${lastProfileAge}` : null]
+        : [fitMissing.length ? missingText(fitMissing) : 'No estimate yet'],
+      needsSettings: t?.fitnessAge == null && hasSettingsGap(fitMissing),
+    }),
+  );
 }
 
 // ---------- score info (explanations) ----------
 let lastScoreDetail = null;
 let lastProfileAge = null;
 
-const SCORE_INFO = {
-  bioAge: {
-    title: 'Physio Age', icon: '🧬', range: 'years · WHOOP-inspired estimate',
-    what: 'A WHOOP-style estimate of physiological age from your Fitbit signals. Lower than chronological age suggests your current habits and recovery look younger than expected.',
-    how: [
-      'A weighted 0–100 composite is built from:',
-      '• Recovery (35%)',
-      '• Sleep (25%)',
-      '• Readiness (20%)',
-      '• Strain balance (20%) — best near moderate-high strain (~14/21)',
-      'Age delta = (50 - composite) / 3, clamped to ±12 years, then applied to chronological age.',
-      'A smoothing step (80% yesterday, 20% today) reduces day-to-day noise.',
-      'Pace of aging is shown as a multiplier: <1.0x slower, >1.0x faster.',
-    ],
-    cats: [['high', 'Younger age gap · keep habits steady'], ['moderate', 'Near chronological age'], ['low', 'Older age gap · prioritize recovery']],
-  },
-  recovery: {
-    title: 'Recovery', icon: '💗', range: '0–100% · relative to your personal baseline',
-    what: 'How well‑recovered and ready your body is today. It compares this morning’s vitals to your own recent normal, so ~50% is a typical day for you — higher means better‑than‑usual recovery, lower means your body is under more strain than usual.',
-    how: [
-      'Four signals are compared to your trailing 30‑day baseline (mean ± standard deviation) and turned into z‑scores (how many SDs from your normal):',
-      '• HRV — higher is better (weight 50%)',
-      '• Resting heart rate — lower is better (25%)',
-      '• Sleep (minutes asleep) — more is better (15%)',
-      '• Respiratory rate — lower is better (10%)',
-      'The weighted blend is mapped through a normal curve to 0–100%. Needs ~2 weeks of history before it activates.',
-    ],
-    cats: [['low', '1–33 · prioritise rest'], ['moderate', '34–66 · take it steady'], ['high', '67–100 · ready to push']],
-  },
-  sleep: {
-    title: 'Sleep', icon: '😴', range: '0–100% · last night',
-    what: 'How well last night’s sleep met your needs, in both quantity and quality.',
-    how: [
-      'A weighted blend of four parts:',
-      '• Duration — minutes asleep vs your ~8h need (weight 50%)',
-      '• Efficiency — time asleep ÷ time in bed (20%)',
-      '• Restorative — deep + REM as a share of sleep, vs a ~45% target (20%)',
-      '• Disturbance — penalty for time spent awake (10%)',
-    ],
-    cats: [['low', '1–33 · poor night'], ['moderate', '34–66 · okay'], ['high', '67–100 · great night']],
-  },
-  strain: {
-    title: 'Strain', icon: '🏃', range: '0–21 · cardiovascular load (Whoop‑style)',
-    what: 'How much cardiovascular load you built up today — your overall exertion. Low‑activity days score low; hard training pushes it toward 21.',
-    how: [
-      'A logarithmic blend of your day’s load:',
-      '• Active Zone Minutes (cardio/peak count double)',
-      '• Active energy burned (kcal)',
-      '• Steps',
-      'The raw load is compressed onto a 0–21 scale (a little activity moves it quickly, then it rises more slowly). Constants are tunable.',
-    ],
-    cats: [['light', '0–9 · light'], ['moderate', '10–13 · moderate'], ['high', '14–17 · high'], ['all-out', '18–21 · all‑out']],
-  },
-  readiness: {
-    title: 'Readiness', icon: '⚡', range: '0–100% · overall go/rest signal',
-    what: 'A single “should I go hard or rest?” signal that blends how recovered you are with how well you slept, dialled down if you’ve built up recent strain.',
-    how: [
-      'A weighted blend:',
-      '• Recovery score (weight 50%)',
-      '• Sleep score (35%)',
-      '• Inverse of yesterday’s strain (15%) — more strain yesterday lowers today’s readiness',
-    ],
-    cats: [['low', '1–33 · rest day'], ['moderate', '34–66 · moderate'], ['high', '67–100 · go for it']],
-  },
-};
+const shown = (v, unit = '') => (v == null ? '—' : `${v}${unit}`);
+const percent = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
 
-function catColorFor(key, catName) {
-  if (key === 'strain') return getCss('--strain');
-  return CAT_COLOR[catName] || getCss('--text-dim');
-}
-
-// Build today's live component breakdown for a score (if data is available).
-function liveBreakdown(key) {
+// Rows [label, value] of today's inputs for an entry.
+function todayInputs(key) {
   const d = lastScoreDetail && lastScoreDetail[key];
-  if (!d) return null;
+  if (!d) return [];
   const rows = [];
-  const add = (label, val, muted) => rows.push({ label, val, muted });
+  const add = (label, value) => rows.push([label, value]);
+  if (d.reason) add('Status', d.reason);
+  if (d.missing?.length) add('Status', missingText(d.missing));
 
-  if (key === 'recovery') {
-    if (d.value == null) { add('Status', 'Not enough history yet', true); }
-    else {
-      const names = { hrv: 'HRV', restingHr: 'Resting HR', sleep: 'Sleep', respiratoryRate: 'Respiratory rate' };
-      (d.components || []).forEach((c) => {
-        const sign = c.z >= 0 ? '+' : '';
-        add(names[c.key] || c.key, `${sign}${c.z} SD · weight ${Math.round(c.weight * 100)}%`);
-      });
+  if (key === 'hrvStatus') {
+    add('7-day mean', shown(d.mean7Ms, ' ms'));
+    add('Normal range', d.lowMs == null ? '—' : `${d.lowMs}–${d.highMs} ms`);
+    add('Readings', `${d.readings} this week, ${d.baselineReadings} in the baseline`);
+  } else if (key === 'recovery') {
+    const names = { hrv: 'HRV (ln)', restingHr: 'Resting HR', sleep: 'Sleep', respiratoryRate: 'Respiratory rate' };
+    for (const c of d.components || []) {
+      add(names[c.key] || c.key, `${c.z >= 0 ? '+' : ''}${c.z} SD · weight ${c.weight}`);
     }
   } else if (key === 'sleep') {
-    const c = d.components;
-    if (c) {
-      add('Asleep', `${fmtDuration(c.asleepMin)} of ${fmtDuration(c.needMin)} need`);
-      add('Duration', pct(c.durationPct));
-      add('Efficiency', pct(c.efficiency));
-      add('Restorative (deep+REM)', pct(c.restorative));
-      add('Low disturbance', pct(c.disturbance));
-    }
-  } else if (key === 'strain') {
-    add('Raw load', String(d.raw));
-    add('Level', d.category);
-  } else if (key === 'readiness') {
-    const rec = lastScoreDetail.recovery, slp = lastScoreDetail.sleep;
-    if (rec && rec.value != null) add('Recovery input', `${rec.value}% · weight 50%`);
-    if (slp && slp.value != null) add('Sleep input', `${slp.value}% · weight 35%`);
-    add('Recent strain', 'inverse · weight 15%', true);
-  } else if (key === 'bioAge') {
-    if (d.value == null) add('Status', d.reason === 'no profile age' ? 'Profile age unavailable' : 'Insufficient score inputs', true);
-    if (d.profileAge != null) add('Chronological age', `${fmtYears(d.profileAge)} years`);
-    else if (lastProfileAge != null) add('Chronological age', `${fmtYears(lastProfileAge)} years`);
-    if (d.value != null) add('Estimated physio age', `${fmtYears(d.value)} years`);
-    if (d.ageDelta != null) add('Difference', `${d.ageDelta > 0 ? '+' : ''}${fmtYears(d.ageDelta)} years vs chronological`);
-    if (d.paceOfAging != null) add('Pace of aging', `${fmtYears(d.paceOfAging)}x`);
-    if (d.composite != null) add('Composite score', `${fmtYears(d.composite)} / 100`);
-    (d.components || []).forEach((c) => {
-      const names = { recovery: 'Recovery', sleep: 'Sleep', readiness: 'Readiness', strainBalance: 'Strain balance' };
-      add(names[c.key] || c.key, `${fmtYears(c.value)} · weight ${Math.round(c.weight * 100)}%`);
-    });
+    add('Asleep', `${fmtDuration(d.asleepMin)} of ${fmtDuration(d.needMin)} need`);
+    add('In bed', fmtDuration(d.inBedMin));
+    add('Duration part', percent(d.components?.duration));
+    add('Efficiency part', percent(d.components?.efficiency));
+    add('Regularity part', percent(d.components?.regularity));
+  } else if (key === 'sri') {
+    add('Index', shown(d.value));
+    add('Days with data', `${d.daysWithData} of 7`);
+  } else if (key === 'load') {
+    add('Load', shown(d.value, ' of 21'));
+    add('TRIMP', shown(d.trimp));
+    add('Minutes of heart rate', String(d.minutes));
+    add('Sex', shown(d.sex));
+    add('Resting HR', d.restingHr == null ? '—' : `${d.restingHr} bpm (${fmtDate(d.restingHrDate)})`);
+    add('Max HR', d.maxHr == null ? '—' : `${d.maxHr} bpm (${d.maxHrSource === 'age' ? 'from age' : 'your setting'})`);
+  } else if (key === 'fitnessAge') {
+    add('Fitness age', d.value == null ? '—' : `${d.value} (range ${d.range.low}–${d.range.high})`);
+    add('Estimated VO₂peak', shown(d.vo2, ' mL/kg/min'));
+    add('Age', shown(d.age));
+    add('Sex', shown(d.sex));
+    add('Waist', shown(d.waistCm, ' cm'));
+    add('Activity index', shown(d.pa));
+    add('Resting HR (7-day median)', d.restingHr == null ? '—' : `${d.restingHr} bpm from ${d.restingHrDays} days`);
   }
-  return rows.length ? rows : null;
+  return rows;
 }
 
-function pct(v) { return v == null ? '—' : Math.round(v * 100) + '%'; }
+function listOf(lines) {
+  return h('ul', { class: 'info-list' }, lines.map((line) => h('li', { text: line })));
+}
+
+function referenceList(numbers) {
+  const wanted = window.INFO_CONTENT.references.filter((r) => numbers.includes(r.n));
+  return h('ul', { class: 'info-list references' }, wanted.map((r) => {
+    const text = [r.authors, r.title, r.journal, r.year].filter(Boolean).join('. ');
+    const item = h('li', { text: `[${r.n}] ${text}${text ? '. ' : ''}${r.note ? r.note + ' ' : ''}` });
+    if (r.url) {
+      const link = h('a', { text: 'Open' });
+      link.href = r.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      item.appendChild(link);
+    }
+    return item;
+  }));
+}
 
 function openScoreInfo(key) {
-  const info = SCORE_INFO[key];
+  const info = window.INFO_CONTENT.stats[key];
   if (!info) return;
   const content = $('modal-content');
   content.replaceChildren();
+  const add = (...nodes) => nodes.forEach((n) => content.appendChild(n));
+  const heading = (text) => h('h3', { text });
 
-  content.appendChild(h('h2', {}, [h('span', { text: info.icon }), h('span', { text: info.title })]));
-  content.appendChild(h('div', { class: 'modal-range', text: info.range }));
+  add(h('h2', { text: info.title }), h('div', { class: 'modal-range', text: info.label }));
+  add(heading('What it means'), h('p', { text: info.what }));
+  add(heading('How it’s calculated'), listOf(info.how));
+  add(heading('Inputs'), h('p', { text: info.inputs }));
 
-  content.appendChild(h('h3', { text: 'What it means' }));
-  content.appendChild(h('p', { text: info.what }));
-
-  content.appendChild(h('h3', { text: 'How it’s calculated' }));
-  const formula = h('div', { class: 'formula' });
-  info.how.forEach((line, i) => {
-    if (i) formula.appendChild(document.createElement('br'));
-    formula.appendChild(document.createTextNode(line));
-  });
-  content.appendChild(formula);
-
-  // Today's live breakdown
-  const rows = liveBreakdown(key);
-  if (rows) {
-    content.appendChild(h('h3', { text: 'Today’s breakdown' }));
-    const ul = h('ul', { class: 'breakdown' });
-    rows.forEach((r) => {
-      const li = h('li', {}, [h('span', { class: r.muted ? 'muted' : '', text: r.label })]);
-      li.appendChild(h('span', { class: 'bk-val' + (r.muted ? ' muted' : ''), text: String(r.val) }));
-      ul.appendChild(li);
-    });
-    content.appendChild(ul);
+  const rows = todayInputs(key);
+  if (rows.length) {
+    add(heading('Inputs for the day shown'), h('ul', { class: 'breakdown' }, rows.map(([label, value]) =>
+      h('li', {}, [h('span', { text: label }), h('span', { class: 'bk-val', text: value })]))));
   }
-
-  // Categories
-  content.appendChild(h('h3', { text: 'Ranges' }));
-  const cats = h('div', { class: 'cats' });
-  info.cats.forEach(([name, desc]) => {
-    const row = h('div', { class: 'cat-row' });
-    const chip = h('span', { class: 'cat-chip' });
-    chip.style.background = catColorFor(key, name);
-    row.appendChild(chip);
-    row.appendChild(document.createTextNode(desc));
-    cats.appendChild(row);
-  });
-  content.appendChild(cats);
-
+  add(heading('Limits'), listOf(info.limits));
+  if (info.refs.length) add(heading('Sources'), referenceList(info.refs));
+  // The sleep score builds on the regularity index.
+  if (key === 'sleep') {
+    const more = h('button', { class: 'btn-ghost gauge-action', text: 'About the Sleep Regularity Index' });
+    more.addEventListener('click', () => openScoreInfo('sri'));
+    add(more);
+  }
   $('info-modal').hidden = false;
 }
 
 function closeScoreInfo() { $('info-modal').hidden = true; }
+
+// ---------- settings dialog ----------
+// Form field id -> setting. Empty means not set (null).
+const SETTING_FIELDS = {
+  'set-sex': 'sex', 'set-waist': 'waistCm', 'set-frequency': 'paFrequency', 'set-duration': 'paDuration',
+  'set-intensity': 'paIntensity', 'set-maxhr': 'maxHeartRate', 'set-sleep': 'sleepNeedBaseMinutes',
+};
+let settingsLoaded = false;
+
+async function openSettings() {
+  closeScoreInfo();
+  settingsLoaded = false;
+  $('settings-message').textContent = '';
+  $('settings-save').disabled = true;
+  $('settings-form').reset();
+  $('maxhr-hint').textContent = lastProfileAge == null
+    ? 'No age in your profile yet, so there is no age-derived value.'
+    : `Leave empty to use the age-derived value: ${Math.round(208 - 0.7 * lastProfileAge)} bpm.`;
+  $('settings-modal').hidden = false;
+  const res = await window.healthAPI.getSettings();
+  if (res.success === false) { $('settings-message').textContent = res.message; return; }
+  for (const [id, key] of Object.entries(SETTING_FIELDS)) $(id).value = res[key] ?? '';
+  settingsLoaded = true;
+  $('settings-save').disabled = false;
+}
+
+function closeSettings() { $('settings-modal').hidden = true; }
+
+async function submitSettings(e) {
+  e.preventDefault();
+  if (!settingsLoaded) return;
+  const patch = {};
+  for (const [id, key] of Object.entries(SETTING_FIELDS)) {
+    const raw = $(id).value;
+    if (key === 'sex') patch[key] = raw || null;
+    else if (raw !== '') patch[key] = Number(raw);
+    else if (key !== 'sleepNeedBaseMinutes') patch[key] = null;
+  }
+  $('settings-save').disabled = true;
+  $('settings-message').textContent = '';
+  const res = await window.healthAPI.saveSettings(patch);
+  $('settings-save').disabled = false;
+  if (res.success === false) { $('settings-message').textContent = res.message; return; }
+  closeSettings();
+  painted = null; // scores were recomputed
+  await poll();
+}
 
 // ---------- trends line chart ----------
 function fmtNum(v) {
@@ -862,7 +828,8 @@ function lineChart(points, opts = {}) {
   return wrap;
 }
 
-const SCORE_KEYS = ['bioAge', 'recovery', 'sleep', 'strain', 'readiness'];
+const SCORE_KEYS = ['recovery', 'sleep', 'load', 'trimp', 'sri', 'fitnessAge', 'vo2'];
+const SCORE_UNITS = { fitnessAge: 'yr', vo2: 'mL/kg/min' };
 const METRIC_UNITS = {
   hrv: 'ms', spo2: '%', restingHr: 'bpm', hrAvg: 'bpm', respiratoryRate: '/min',
   steps: '', activeEnergyKcal: 'kcal', azmTotal: 'min', sleepAsleepMin: 'min',
@@ -887,11 +854,9 @@ async function renderTrends() {
   let points, unit, color, baseline = null;
   if (SCORE_KEYS.includes(metric)) {
     points = scores.map((s) => ({ date: s.date, value: s[metric] != null ? s[metric] : null }));
-    unit = metric === 'strain' ? '' : metric === 'bioAge' ? 'yr' : '%';
-    color = metric === 'strain'
-      ? getCss('--strain')
-      : metric === 'bioAge' ? getCss('--recovery-high') : getCss('--accent');
-    if (metric === 'bioAge' && lastProfileAge != null) baseline = lastProfileAge;
+    unit = SCORE_UNITS[metric] || '';
+    color = metric === 'load' || metric === 'trimp' ? getCss('--load') : getCss('--accent');
+    if (metric === 'fitnessAge' && lastProfileAge != null) baseline = lastProfileAge;
   } else {
     points = metrics.map((m) => ({ date: m.date, value: m[metric] != null ? m[metric] : null }));
     unit = METRIC_UNITS[metric] || '';
@@ -1084,7 +1049,14 @@ $('trend-range').addEventListener('change', renderTrends);
 // Score info modal interactions
 $('modal-close').addEventListener('click', closeScoreInfo);
 $('modal-backdrop').addEventListener('click', closeScoreInfo);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeScoreInfo(); closeConnect(); } });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeScoreInfo(); closeConnect(); closeSettings(); }
+});
+
+$('settings-btn').addEventListener('click', openSettings);
+$('settings-close').addEventListener('click', closeSettings);
+$('settings-backdrop').addEventListener('click', closeSettings);
+$('settings-form').addEventListener('submit', submitSettings);
 
 // ---------- theme (light / dark) ----------
 const themeToggle = $('theme-toggle');

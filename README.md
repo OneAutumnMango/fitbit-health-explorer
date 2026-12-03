@@ -4,7 +4,7 @@
 
 A self-hosted web dashboard, run with Docker, that connects to the **Google Health API** (the successor to
 the deprecated Fitbit Web API) and renders a **WHOOP / Bevel‑style dashboard** from your
-Fitbit wearable data: **derived scores** (Recovery, Sleep, Strain, Readiness, Physio Age)
+Fitbit wearable data: **derived scores** (HRV status, Recovery, Sleep, Load, Fitness age)
 plus recovery vitals, daily activity, sleep stage timeline, and workouts — all computed
 locally with no subscription fees.
 
@@ -24,13 +24,13 @@ and any device that syncs to the Google Health API.
 ### Keywords & Comparisons
 
 Fitbit dashboard, WHOOP alternative, Bevel alternative, free WHOOP, open source health dashboard,
-Fitbit recovery score, Fitbit sleep score, Fitbit strain score, Fitbit readiness score,
+Fitbit recovery score, Fitbit sleep score, Fitbit training load, fitness age,
 HRV tracking, sleep stages, Google Health API, Fitbit Charge 6 dashboard, Pixel Watch dashboard,
 health metrics, wearable analytics, quantified self, biometrics dashboard.
 
 ---
 
-Raw metrics are synced to a local store and turned into baseline‑relative scores.
+Raw metrics are synced to a local store and turned into scores.
 
 ## Prerequisites
 
@@ -135,23 +135,24 @@ Tests need Node 22.13 or newer, so run them in Docker:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim sh -c "npm install && npm test"
 ```
 
-## Scores (baseline‑relative)
+## Scores
 
-- **Recovery (0–100%)** — weighted z‑scores of HRV, resting HR, sleep, and
-  respiratory rate vs a trailing 30‑day baseline, mapped through the normal CDF
-  (≈50% at your baseline). Needs ~2 weeks of history before it activates.
-- **Sleep (0–100%)** — duration vs need, efficiency, restorative % (deep+REM),
-  and disturbances.
-- **Strain (0–21)** — logarithmic cardiovascular load from active zone minutes,
-  active energy, and steps (tunable constants).
-- **Readiness (0–100%)** — blend of recovery, sleep, and inverse recent strain.
-- **Physio Age (years)** — WHOOP-inspired estimate from recovery, sleep,
-  readiness, and strain balance (best near moderate-high strain), smoothed
-  across days, with a "pace of aging" multiplier.
+These are wellness estimates, not medical advice. A missing input gives no score.
 
-All weights/constants live in store settings so they can be tuned without code
-changes. Tap the **ⓘ** on any score gauge in the app for an in‑context
-explanation of what it means, how it’s calculated, and today’s live breakdown.
+- **HRV status** — the 7-day mean of ln(HRV) against your previous 60 days:
+  below, within or above normal.
+- **Recovery (0–100, app estimate)** — weighted z-scores of ln(HRV), resting HR,
+  sleep and respiratory rate against your previous 30 days.
+- **Sleep (0–100, app estimate)** — duration against need, efficiency and sleep
+  regularity.
+- **Load (0–21)** — training impulse (TRIMP) from minute-by-minute heart rate.
+  Needs your sex and a resting heart rate.
+- **Fitness age** — a rough estimate from age, sex, waist, activity and resting
+  heart rate.
+
+Enter sex, waist, activity answers, max heart rate and sleep need in **Settings**.
+Saving recalculates your history. The **ⓘ** on each score shows how it is
+calculated, its limits, its sources and the inputs used.
 
 ## Google Health API notes (learned while building)
 

@@ -37,3 +37,11 @@ test('every POST is JSON', async () => {
   for (const c of calls) assert.equal(c.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[0].body), { url: 'http://x/?code=c' });
 });
+test('settings are read, and saved as a JSON PUT', async () => {
+  const { calls, api } = fake();
+  await api.getSettings();
+  await api.saveSettings({ sex: 'male' });
+  assert.deepEqual(calls.map((c) => [c.method || 'GET', c.url]), [['GET', '/api/settings'], ['PUT', '/api/settings']]);
+  assert.equal(calls[1].headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(calls[1].body), { sex: 'male' });
+});
