@@ -7,7 +7,7 @@ const { DataStore } = require('../../src/store/db');
 const { addDays, computeBaselines } = require('../../src/core/baselines');
 const formulas = require('../../src/core/formulas');
 const {
-  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, sleepDays, SCORE_REACH_DAYS,
+  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, rescoreAll, sleepDays, SCORE_REACH_DAYS,
 } = require('../../src/core/scoring');
 
 function freshStore() {
@@ -15,7 +15,7 @@ function freshStore() {
 }
 const DATE = '2026-06-22';
 const minutes = (date, from, count, avg) => Array.from({ length: count }, (_, i) => ({
-  minute: new Date(Date.parse(`${date}T${from}:00Z`) + i * 60000).toISOString().slice(0, 16),
+  minute: new Date(Date.parse(`${date}T${from}:00Z`) + i * 60000).toISOString().replace(/:00\.000Z$/, 'Z'),
   avg, min: avg, max: avg, n: 1,
 }));
 const night = (date, start = '23:00', end = '07:00') => ({
@@ -129,6 +129,32 @@ test('sleep minutes: awake stages are not asleep, a session without stages is', 
   const day = sleepDays([staged, plain], DATE, 'UTC').at(-1);
   assert.equal(day.filter(Boolean).length, 90);
   assert.equal(day.indexOf(true), 13 * 60); // minutes after the previous noon
+});
+
+test('sleep regularity days need a non-nap sleep, and naps still count as asleep', () => {
+  const at = (date, clock) => `${date}T${clock}:00Z`;
+  const nap = (date) => ({ date, start: at(date, '14:00'), end: at(date, '15:00'), nap: true, stageTimeline: [] });
+  const previous = addDays(DATE, -1);
+  // A nap alone gives no day.
+  assert.deepEqual(sleepDays([nap(previous)], DATE, 'UTC').filter(Boolean), []);
+  // A night from 13:00 to 20:00 lies in the next day's window, though it ends on the date before.
+  const late = { date: previous, start: at(previous, '13:00'), end: at(previous, '20:00'), nap: false, stageTimeline: [] };
+  const days = sleepDays([late, nap(previous)], DATE, 'UTC');
+  assert.deepEqual(days.map(Boolean), [false, false, false, false, false, false, true]);
+  assert.equal(days.at(-1).filter(Boolean).length, 7 * 60); // the nap is inside the night
+  const both = sleepDays([{ ...late, start: at(previous, '16:00') }, nap(previous)], DATE, 'UTC');
+  assert.equal(both.at(-1).filter(Boolean).length, 5 * 60);
+});
+
+test('a rescore that fails is retried at the next start', () => {
+  const s = freshStore();
+  s.upsertDailyMetric(DATE, { steps: 1 });
+  ensureScoreVersion(s);
+  const save = s.saveScores;
+  s.saveScores = () => { throw new Error('disk full'); };
+  assert.throws(() => rescoreAll(s), /disk full/);
+  s.saveScores = save;
+  assert.equal(ensureScoreVersion(s), true);
 });
 
 test('recompute covers the range only and includes days that have only heart rate', () => {

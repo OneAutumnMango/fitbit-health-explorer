@@ -16,7 +16,7 @@
       inputs: 'The daily HRV value from your tracker.',
       limits: [
         'The 4-reading minimum, the 60-day baseline and the 0.5 SD width are conventions chosen by this app; the 14-reading baseline minimum is an app estimate.',
-        '[2] is a guideline (a secondary source) and supports this only in part: it uses a minimum of 3 readings per 7 days, not 4. [3] supports only the weekly averaging of ln rMSSD.',
+        '[2] is a guideline (a secondary source). It also uses a 7-day mean, a 60-day baseline and a band of about 0.5 SD, but its minimum is 3 readings per 7 days, not 4. [3] supports only the weekly averaging of ln rMSSD.',
         '[4] tested hard sessions only when HRV was within the range, otherwise low intensity. So above normal also meant easy training in that trial. It studied 40 recreational runners.',
       ],
       refs: [2, 3, 4],
@@ -64,7 +64,7 @@
       what: 'How alike your sleep and wake times are from one day to the next. 100 means identical.',
       how: [
         'SRI = 200 × (minutes in the same asleep or awake state 24 h apart) ÷ (minutes compared) − 100 [8].',
-        'Uses the 7 noon-to-noon days ending on the date. Days without a recorded sleep are left out, not counted as awake.',
+        'Uses the 7 noon-to-noon days ending on the date. A day counts only if a main sleep (not a nap) overlaps it; naps still count as asleep minutes. Other days are left out, not counted as awake.',
         'Needs at least 5 days with data (an app estimate).',
         'Higher values were associated with lower mortality, more strongly than sleep duration [9].',
       ],
@@ -72,7 +72,7 @@
       limits: [
         '[8] is a secondary source for the definition.',
         'The association in [9] does not show that changing your regularity changes your risk.',
-        'A day counts only if a sleep ends on it, so a night without sleep looks like a night without the tracker.',
+        'A night without sleep looks like a night without the tracker, and is left out.',
       ],
       refs: [8, 9],
     },
@@ -84,10 +84,11 @@
         'For each minute x = (HR − resting HR) ÷ (max HR − resting HR), at most 1.',
         'TRIMP adds 0.64·e^(1.92x)·x per minute for men [10], and 0.86·e^(1.67x)·x for women [19].',
         'Only minutes with x of 0.3 or more count (app estimate).',
+        'Resting HR is that day\'s value, otherwise the latest within the previous 30 days (app estimate).',
         'Max HR is your setting, otherwise 208 − 0.7 × age [11].',
         'The 0-21 gauge is 21 × (1 − e^(−TRIMP ÷ 100)) (app estimate).',
       ],
-      inputs: 'The day\'s heart rate per minute, sex, resting heart rate (that day, else the latest within 30 days) and max heart rate.',
+      inputs: 'The day\'s heart rate per minute, sex, resting heart rate and max heart rate.',
       limits: [
         'TRIMP was designed for exercise sessions, so an all-day total is an adaptation.',
         '[10] is a secondary source, shows only the 0.64 and 1.92 constants and applies them to women athletes. The women\'s constants rest on a secondary source [19], and some sources use others.',
@@ -107,6 +108,7 @@
         'Women: 74.736 − 0.247·age + 0.198·index − 0.259·waist − 0.114·resting HR [13][20].',
         'Average VO₂max for ages 20s, 30s, 40s, 50s, 60s, 70+: men 54, 49, 47, 42, 39, 34; women 43, 40, 38, 34, 31, 27 [14].',
         'Fitness age interpolates between decade midpoints and is limited to 20-75 (app estimates).',
+        'Resting HR is the median of the last 7 days (app estimate).',
         'The range is the fitness age at VO₂peak plus and minus the standard error (men 5.70, women 5.14 mL/kg/min) [20].',
       ],
       inputs: 'Age from your profile, sex, waist and activity answers from Settings, and the median resting heart rate of the last 7 days.',
@@ -157,9 +159,9 @@
 
   const references = [
     { n: 1, authors: 'Doherty C, Baldwin M, Lambe R, Burke D, Altini M', title: 'Readiness, recovery, and strain: an evaluation of composite health scores in consumer wearables', journal: 'Translational Exercise Biomedicine', year: 2025, url: 'https://doi.org/10.1515/teb-2025-0001', note: 'Secondary source. Abstract only.' },
-    { n: 2, authors: 'Bellenger C, Siegel R, Stanley J, McGibbon K', title: 'AIS Best Practice Guidelines, resting HR and HRV in athletes', year: 2023, url: 'https://www.ausport.gov.au/ais/position_statements/heart-rate-variability', note: 'Guideline (secondary). Supports the 7-day mean, 60-day baseline and a band of about 0.5 SD; its minimum is 3 readings, not 4.' },
+    { n: 2, authors: 'Bellenger C, Siegel R, Stanley J, McGibbon K', title: 'AIS Best Practice Guidelines, resting HR and HRV in athletes', year: 2023, url: 'https://www.ausport.gov.au/ais/position_statements/heart-rate-variability', note: 'Guideline (secondary). Supports the 7-day mean, 60-day baseline and a band of about 0.5 SD; its minimum is 3 readings per 7 days, not the 4 used here.' },
     { n: 3, authors: 'Plews DJ, Laursen PB, Kilding AE, Buchheit M', title: 'Evaluating training adaptation with heart-rate measures: a methodological comparison', journal: 'Int J Sports Physiol Perform', year: 2013, url: 'https://doi.org/10.1123/ijspp.8.6.688', note: '10 runners, abstract only. Supports weekly averaging of ln rMSSD only.' },
-    { n: 4, authors: 'Vesterinen V, Nummela A, Heikura I, Laine T, Hynynen E, Botella J, Hakkinen K', title: 'Individual endurance training prescription with heart rate variability', journal: 'Med Sci Sports Exerc', year: 2016, url: 'https://pubmed.ncbi.nlm.nih.gov/26909534/', note: 'Abstract only. Hard sessions within the range, otherwise low intensity.' },
+    { n: 4, authors: 'Vesterinen V, Nummela A, Heikura I, Laine T, Hynynen E, Botella J, Häkkinen K', title: 'Individual endurance training prescription with heart rate variability', journal: 'Med Sci Sports Exerc', year: 2016, url: 'https://pubmed.ncbi.nlm.nih.gov/26909534/', note: 'Abstract only. Hard sessions within the range, otherwise low intensity.' },
     { n: 5, authors: 'Watson NF, Badr MS, Belenky G, et al.', title: 'Recommended amount of sleep for a healthy adult: a joint consensus statement of the AASM and SRS', journal: 'Sleep', year: 2015, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4434546/', note: 'Supports 7 or more hours for adults aged 18-60.' },
     { n: 6, authors: 'Ohayon M, Wickwire EM, Hirshkowitz M, et al.', title: 'National Sleep Foundation\'s sleep quality recommendations: first report', journal: 'Sleep Health', year: 2017, url: 'https://pubmed.ncbi.nlm.nih.gov/28346153/', note: 'Partly verified: the 85% cut-off was seen only second-hand.' },
     { n: 7, authors: 'Schyvens AM, Peters B, Van Oost NC, Aerts JM, Masci F, Neven A, Dirix H, Wets G, Ross V, Verbraecken J', title: 'A performance validation of six commercial wrist-worn wearable sleep-tracking devices for sleep stage scoring compared to polysomnography', journal: 'Sleep Advances', year: 2025, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12038347/' },
@@ -174,7 +176,7 @@
     { n: 16, authors: 'Paluch AE, Bajpai S, Bassett DR, et al. (Steps for Health Collaborative)', title: 'Daily steps and all-cause mortality: a meta-analysis of 15 international cohorts', journal: 'Lancet Public Health', year: 2022, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9289978/' },
     { n: 17, authors: 'Dial MB, Hollander ME, Vatne EA, Emerson AM, Edwards NA, Hagen JA', title: 'Validation of nocturnal resting heart rate and heart rate variability in consumer wearables', journal: 'Physiological Reports', year: 2025, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12367097/' },
     { n: 18, authors: 'Bellenger CR, Fuller JT, Thomson RL, Davison K, Robertson EY, Buckley JD', title: 'Monitoring athletic training status through autonomic heart rate regulation: a systematic review and meta-analysis', journal: 'Sports Med', year: 2016, url: 'https://pubmed.ncbi.nlm.nih.gov/26888648/', note: 'Secondary source. Abstract only.' },
-    { n: 19, authors: 'Shaw JW, Springham M, Brown DD, Mattiussi AM, Pedlar CR, Tallent J', title: 'The validity of the session RPE method ... in professional classical ballet dancers', journal: 'Frontiers in Physiology', year: 2020, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7240108/', note: 'Secondary source for the constants. Title shortened.' },
+    { n: 19, authors: 'Shaw JW, Springham M, Brown DD, Mattiussi AM, Pedlar CR, Tallent J', title: 'The Validity of the Session Rating of Perceived Exertion Method for Measuring Internal Training Load in Professional Classical Ballet Dancers', journal: 'Frontiers in Physiology', year: 2020, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7240108/', note: 'Secondary source for the constants.' },
     { n: 20, authors: 'Nes BM, Janszky I, Vatten LJ, Nilsen TIL, Aspenes ST, Wisloff U', journal: 'Med Sci Sports Exerc', year: 2011, note: 'Original equations, 43(11):2024-30, PMID 21502897. Abstract only: coefficients not verified.' },
     { n: 21, authors: 'Paluch AE et al.', journal: 'Circulation', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/36537288/' },
     { n: 22, url: 'https://fitnessage.miahealth.no/en', note: 'NTNU CERG-linked fitness calculator.' },

@@ -201,6 +201,14 @@ test('bad settings are rejected and nothing is saved', async (t) => {
   assert.equal(store.getSetting('profile'), undefined);
 });
 
+test('a settings body that is not an object is refused without rescoring', async (t) => {
+  const { req, store } = await start(t);
+  const put = putter(req);
+  store.upsertDailyMetric('2026-06-22', { steps: 1 });
+  for (const body of ['null', '0', 'false', '""', '5', '[]', '']) assert.equal((await put(body)).status, 400, body);
+  assert.equal(store.getScores('2026-06-22'), null);
+});
+
 test('serves the info content', async (t) => {
   const { req } = await start(t);
   const r = await req('/info-content.js');

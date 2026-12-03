@@ -181,7 +181,7 @@ test('a backfilled day of heart rate is rescored', async () => {
   const h = fakeHealth();
   await step(s, h); // daily
   const before = s.getScores('2026-06-22');
-  const rows = [{ minute: '2026-06-22T10:00', avg: 100, min: 100, max: 100, n: 1 }];
+  const rows = [{ minute: '2026-06-22T10:00Z', avg: 100, min: 100, max: 100, n: 1 }];
   const fetchers = h.createFetchers;
   h.createFetchers = (token) => ({ ...fetchers(token), heartRate: async () => rows });
   await step(s, h); // hr

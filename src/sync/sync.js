@@ -250,15 +250,15 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   // A new zone or age changes every day's inputs; otherwise only the days from
   // the oldest one written, and those that look back on them.
   const settings = store.getSettings();
-  const changed = (before.timeZone && before.timeZone !== zone)
+  const changed = (before.timeZone || 'UTC') !== zone
     || (settings.profile?.age !== before.profile?.age);
-  if (changed) scoring.recomputeAll(store);
+  if (changed) scoring.rescoreAll(store);
   else {
     const oldest = [
       fetchStart,
       ...dates,
       ...(dash.sleep?.sessions || []).filter((s) => s.end).map((s) => localDate(s.end, zone)),
-      ...(intraday.hrFrom ? [localDate(`${intraday.hrFrom}Z`, zone)] : []),
+      ...(intraday.hrFrom ? [localDate(intraday.hrFrom, zone)] : []),
     ].sort()[0];
     scoring.recomputeRange(store, oldest, addDays(today, scoring.SCORE_REACH_DAYS));
   }

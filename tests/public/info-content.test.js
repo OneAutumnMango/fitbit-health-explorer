@@ -37,6 +37,17 @@ test('links are the ones in the sources check', () => {
   for (const r of content.references) if (r.url) assert.ok(sources.includes(r.url), r.url);
 });
 
+test('app choices are labelled and references are complete', () => {
+  const { stats } = content;
+  assert.match(stats.load.how.join(' '), /30 days \(app estimate\)/);
+  assert.match(stats.fitnessAge.how.join(' '), /7 days \(app estimate\)/);
+  assert.match(stats.sri.how.join(' '), /nap/);
+  const ref = (n) => content.references.find((r) => r.n === n);
+  assert.equal(ref(19).title, 'The Validity of the Session Rating of Perceived Exertion Method for Measuring Internal Training Load in Professional Classical Ballet Dancers');
+  assert.doesNotMatch(ref(19).note, /shortened/);
+  assert.match(ref(4).authors, /Häkkinen/);
+});
+
 test('sleep duration cites Watson, not the wrong paper', () => {
   const refs = content.stats.sleep.refs.map((n) => content.references.find((r) => r.n === n));
   assert.ok(refs.some((r) => r.url.includes('PMC4434546')));

@@ -30,19 +30,21 @@ function median(values) {
 }
 
 // The 7 "noon to noon" days ending on `date`, oldest first: 1440 booleans
-// (asleep) each, or null for a day on which no stored session wakes. Every day
-// is the 24 hours before local noon, so DST does not change its length.
+// (asleep) each, or null for a day whose window no non-nap session overlaps.
+// Naps still count as asleep minutes. Every day is the 24 hours before local
+// noon, so DST does not change its length.
 function sleepDays(sessions, date, timeZone, boundsOf = dayBounds) {
+  const span = (x) => [Date.parse(x.start), Date.parse(x.end)];
   const spans = sessions.flatMap((s) => {
     const stages = s.stageTimeline?.length ? s.stageTimeline.filter((x) => x.type !== 'AWAKE') : [s];
-    return stages.map((x) => [Date.parse(x.start), Date.parse(x.end)]);
+    return stages.map(span);
   }).filter(([start, end]) => end > start);
-  const woke = new Set(sessions.map((s) => s.date));
+  const nights = sessions.filter((s) => !s.nap).map(span);
 
   return datesFrom(addDays(date, 1 - SRI_DAYS), date).map((day) => {
-    if (!woke.has(day)) return null;
     const noon = Date.parse(boundsOf(day, timeZone)[1]) - 12 * 60 * MINUTE;
     const first = noon - DAY_MINUTES * MINUTE;
+    if (!nights.some(([start, end]) => start < noon && end > first)) return null;
     const asleep = new Array(DAY_MINUTES).fill(false);
     for (const [start, end] of spans) {
       const from = Math.max(0, Math.ceil((start - first) / MINUTE));
@@ -226,15 +228,22 @@ function recomputeAll(store) {
   return recomputeRange(store);
 }
 
+// Recompute everything. The version is cleared first, so that if this fails the
+// next start tries again.
+function rescoreAll(store) {
+  store.setSetting('scoreVersion', undefined);
+  recomputeAll(store);
+  store.setSetting('scoreVersion', SCORE_VERSION);
+}
+
 // Rescore everything once when the stored rows were made by older formulas.
 function ensureScoreVersion(store) {
   if (store.getSetting('scoreVersion') === SCORE_VERSION) return false;
-  recomputeAll(store);
-  store.setSetting('scoreVersion', SCORE_VERSION);
+  rescoreAll(store);
   return true;
 }
 
 module.exports = {
-  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, sleepDays,
+  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, rescoreAll, sleepDays,
   SCORE_REACH_DAYS, SCORE_VERSION,
 };

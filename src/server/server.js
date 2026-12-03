@@ -12,7 +12,7 @@ const health = require('../google/health-client');
 const { runSync } = require('../sync/sync');
 const { backfillStep, backfillProgress, backfillTarget } = require('../sync/backfill');
 const { localDate } = require('../core/dates');
-const { recomputeAll, ensureScoreVersion } = require('../core/scoring');
+const { rescoreAll, ensureScoreVersion } = require('../core/scoring');
 const { getCachedInsights, getTrends } = require('../core/insights');
 
 const MAX_BODY_BYTES = 10 * 1024;
@@ -59,8 +59,8 @@ async function readJson(req) {
     if (size <= MAX_BODY_BYTES) chunks.push(chunk); // drain the rest
   }
   if (size > MAX_BODY_BYTES) throw httpError(413, 'Request body too large');
-  if (!size) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) || {}; }
+  if (!size) return undefined;
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw httpError(400, 'Invalid JSON'); }
 }
 
@@ -85,13 +85,13 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
 
   // All or nothing. Scores depend on every setting, so all are recomputed.
   function saveSettings(body) {
-    if (typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Settings must be an object');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Settings must be an object');
     for (const [key, value] of Object.entries(body)) {
       if (!Object.hasOwn(SETTINGS, key)) throw httpError(400, `Unknown setting: ${key}`);
       if (!SETTINGS[key](value)) throw httpError(400, `Invalid value for ${key}`);
     }
     store.updateSettings(body);
-    recomputeAll(store);
+    rescoreAll(store);
     return userSettings();
   }
 
@@ -163,7 +163,9 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     if (writes && Object.hasOwn(writes, pathname)) {
       const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (type !== 'application/json') return fail(res, 415, 'Content-Type must be application/json');
-      return json(res, 200, await writes[pathname](await readJson(req)));
+      const body = await readJson(req);
+      // The POST routes read fields of the body, so they get an object.
+      return json(res, 200, await writes[pathname](req.method === 'POST' ? body || {} : body));
     }
     return fail(res, 404, 'Not found');
   }

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { DataStore } = require('../../src/store/db');
+const parsers = require('../../src/google/parsers');
 const { addDays, todayISO } = require('../../src/core/baselines');
 const { buildRecords, computeSyncWindow, runSync, storeDashboard, isPermanent } = require('../../src/sync/sync');
 
@@ -170,6 +171,27 @@ test('runSync: stores the effective zone and rescores only the dates that can ch
   // A new zone moves day boundaries, so everything is rescored.
   await runSync({ store: s, accessToken: 't', health: configured, timeZone: 'UTC' });
   assert.equal(s.getScores(old).recovery, null);
+});
+test('runSync: runs again with heart rate rows as the parser makes them', async () => {
+  const s = freshStore();
+  const rows = parsers.heartRateMinutes([
+    { heartRate: { sampleTime: { physicalTime: '2026-06-22T09:15:42Z' }, beatsPerMinute: '120' } },
+  ]);
+  const x = extraHealth({ results: { heartRate: rows } });
+  await sync(s, x.health);
+  await sync(s, x.health); // same profile, so only a range is rescored
+  assert.equal(s.getScores('2026-06-22').detail.load.minutes, 1);
+});
+test('runSync: the first stored zone rescores everything unless it is UTC', async () => {
+  for (const [zone, expected] of [['Pacific/Auckland', null], ['UTC', 1]]) {
+    const s = freshStore();
+    const old = addDays(todayISO(), -200);
+    s.upsertDailyMetric(old, { steps: 1 });
+    s.saveScores(old, { recovery: 1 });
+    s.setSetting('profile', { age: 30 });
+    await runSync({ store: s, accessToken: 't', health: fakeHealth(dashboard(), zone) });
+    assert.equal(s.getScores(old).recovery, expected, zone);
+  }
 });
 test('runSync: a nap older than the window does not replace a stored night', async () => {
   const s = freshStore();
