@@ -231,3 +231,23 @@ test('every script and stylesheet of the page is served', async (t) => {
   assert.equal((await req('/tabs/')).status, 404);
   assert.equal((await req('/tabs/../api.js')).status, 404);
 });
+
+test('only local and configured Host headers are served', async (t) => {
+  const { req, calls } = await start(t, {
+    env: { OAUTH_REDIRECT_URI: 'https://health.example.com/oauth/callback', ALLOWED_HOSTS: ' NAS.local , 192.168.1.5:8080,::2' },
+  });
+  const status = async (host) => (await req('/api/status', { headers: { Host: host } })).status;
+  for (const host of ['localhost', 'localhost:8080', 'LocalHost:1', '127.0.0.1:8080', '[::1]', '[::1]:9',
+    'health.example.com', 'nas.local:8080', '192.168.1.5', '[::2]:8080']) {
+    assert.equal(await status(host), 200, host);
+  }
+  for (const host of ['evil.example', 'localhost.evil.example:8080', 'evil.example@localhost', '192.168.1.6']) {
+    assert.equal(await status(host), 403, host);
+  }
+  const refused = await req('/api/auth/disconnect', {
+    method: 'POST', headers: { Host: 'evil.example', 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(refused.status, 403);
+  assert.match(refused.json().message, /ALLOWED_HOSTS/);
+  assert.deepEqual(calls, []);
+});

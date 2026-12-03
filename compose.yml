@@ -10,4 +10,5 @@ services:
       TZ: ${TZ:-}
       BACKFILL_START: ${BACKFILL_START:-}
       OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:8080/oauth/callback}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     restart: unless-stopped

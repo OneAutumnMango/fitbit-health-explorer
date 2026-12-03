@@ -1,5 +1,32 @@
 // config.js — environment parsing. An empty string counts as unset.
-const STATIC_PATHS = ['/', '/index.html', '/styles.css', '/renderer.js', '/api.js', '/info-content.js'];
+// The files the server serves: request path -> [file in public/, content type].
+const STATIC_FILES = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/styles.css', ['styles.css', 'text/css']],
+  ...['renderer', 'api', 'info-content', 'charts',
+    ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'].map((tab) => `tabs/${tab}`),
+  ].map((name) => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
+]);
+const STATIC_PATHS = ['/index.html', ...STATIC_FILES.keys()];
+// Names that always mean this machine. A page on another site that points its
+// own name here (DNS rebinding) sends that name, which is refused.
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+// The host of a Host header or ALLOWED_HOSTS entry, without the port, or null.
+function hostName(value) {
+  if (!/^(\[[0-9a-f:.]+\]|[^\s:/\\@?#[\]]+)(:\d*)?$/i.test(value || '')) return null;
+  try { return new URL(`http://${value}`).hostname; }
+  catch { return null; }
+}
+
+function parseAllowedHosts(value) {
+  return (value || '').split(',').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
+    // An IPv6 address may be written without brackets.
+    const name = hostName(entry.split(':').length > 2 && !entry.startsWith('[') ? `[${entry}]` : entry);
+    if (!name) throw new Error(`ALLOWED_HOSTS has an entry that is not a host name: ${entry}`);
+    return name;
+  });
+}
 
 function parseRedirect(value) {
   let url;
@@ -46,9 +73,11 @@ function loadConfig(env = process.env) {
     redirectUri,
     googleClient: parseGoogleClient(env),
     callbackPath: parseRedirect(redirectUri).pathname,
+    allowedHosts: new Set([...LOCAL_HOSTS, ...parseAllowedHosts(env.ALLOWED_HOSTS),
+      ...(env.OAUTH_REDIRECT_URI ? [parseRedirect(redirectUri).hostname] : [])]),
     timeZone: parseTimeZone(env.TZ),
     backfillStart: parseDate(env.BACKFILL_START),
   };
 }
 
-module.exports = { loadConfig };
+module.exports = { loadConfig, hostName, STATIC_FILES };

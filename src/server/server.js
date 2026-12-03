@@ -1,12 +1,13 @@
 // server.js — HTTP entry point: static page, JSON API and the OAuth callback.
-// There is no authentication. State-changing routes require a JSON content type
+// There is no authentication. Only requests for an allowed Host are served.
+// State-changing routes require a JSON content type
 // and no CORS headers are sent, so other websites cannot trigger them.
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
-const { loadConfig } = require('./config');
+const { loadConfig, hostName, STATIC_FILES } = require('./config');
 const { createScheduler } = require('./scheduler');
 const { getStore } = require('../store/db');
 const { createAuth } = require('../google/auth');
@@ -36,17 +37,6 @@ const SETTINGS = {
   maxHeartRate: orNull(numberIn(100, 230)),
   sleepNeedBaseMinutes: numberIn(240, 720),
 };
-const STATIC_FILES = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/styles.css', ['styles.css', 'text/css']],
-  ['/renderer.js', ['renderer.js', 'text/javascript']],
-  ['/api.js', ['api.js', 'text/javascript']],
-  ['/info-content.js', ['info-content.js', 'text/javascript']],
-  ['/charts.js', ['charts.js', 'text/javascript']],
-  ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'].map((tab) => (
-    [`/tabs/${tab}.js`, [`tabs/${tab}.js`, 'text/javascript']])),
-]);
-
 const baseHeaders = (type) => ({
   'Content-Type': `${type}; charset=utf-8`,
   'Cache-Control': 'no-store',
@@ -228,6 +218,9 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
   }
 
   async function route(req, res) {
+    if (!config.allowedHosts.has(hostName(req.headers.host))) {
+      return fail(res, 403, 'Host not allowed. To reach the dashboard by this name, add it to ALLOWED_HOSTS.');
+    }
     const [pathname, ...rest] = req.url.split('?');
     const query = new URLSearchParams(rest.join('?'));
 

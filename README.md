@@ -118,9 +118,16 @@ cannot write to it. The container runs as user 1000. If yours differs, start wit
 | `OAUTH_REDIRECT_URI` | `http://localhost:8080/oauth/callback` | Where Google returns after sign-in |
 | `TZ` | your Google account's time zone | Time zone used to group days |
 | `BACKFILL_START` | your membership start date, else 90 days ago | Oldest date (`YYYY-MM-DD`) of history to fetch |
+| `ALLOWED_HOSTS` | none | Extra host names or addresses the dashboard is reached by, comma separated |
 
 To reach the dashboard from your LAN, change the port line in `compose.yml` to
-`"8080:8080"`.
+`"8080:8080"`, and list the name or address you browse to in `ALLOWED_HOSTS`
+(for example `ALLOWED_HOSTS=nas.local,192.168.1.5`).
+
+The server answers only requests whose `Host` is `localhost`, `127.0.0.1`, `[::1]`
+(any port), the host of `OAUTH_REDIRECT_URI` if you set it, or one in
+`ALLOWED_HOSTS`. Others get 403, which stops other websites from reaching the app
+through DNS rebinding.
 
 ## Security
 

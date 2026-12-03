@@ -33,3 +33,21 @@ test('BACKFILL_START is an optional calendar date', () => {
     assert.throws(() => loadConfig({ BACKFILL_START: v }), /BACKFILL_START/, v);
   }
 });
+
+test('the redirect path cannot be any served file', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = path.join(__dirname, '../../public');
+  const files = fs.readdirSync(root, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f));
+  assert.ok(files.includes('charts.js') && files.some((f) => f.startsWith('tabs')));
+  for (const file of files) {
+    assert.throws(() => loadConfig({ OAUTH_REDIRECT_URI: `https://x.com/${file.replaceAll('\\', '/')}` }),
+      /OAUTH_REDIRECT_URI/, file);
+  }
+});
+test('a missing Host is no host; a bad ALLOWED_HOSTS entry is rejected', () => {
+  const { hostName } = require('../../src/server/config');
+  assert.equal(hostName(undefined), null);
+  assert.equal(hostName(''), null);
+  assert.throws(() => loadConfig({ ALLOWED_HOSTS: 'http://nas.local' }), /ALLOWED_HOSTS/);
+});
