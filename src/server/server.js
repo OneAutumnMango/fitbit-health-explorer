@@ -4,6 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const { loadConfig } = require('./config');
 const { createScheduler } = require('./scheduler');
 const { getStore } = require('../store/db');
@@ -12,10 +14,15 @@ const health = require('../google/health-client');
 const { runSync } = require('../sync/sync');
 const { backfillStep, backfillProgress, backfillTarget } = require('../sync/backfill');
 const { localDate } = require('../core/dates');
+const queries = require('../core/queries');
+const { DATASETS, FORMATS, exportChunks } = require('../core/export');
 const { rescoreAll, ensureScoreVersion } = require('../core/scoring');
 const { getCachedInsights, getTrends } = require('../core/insights');
 
 const MAX_BODY_BYTES = 10 * 1024;
+const ALL_DAYS = 36500; // days=all
+const MAX_HEATMAP_DAYS = 366;
+const MAX_WORKOUTS = 200;
 // The user settings and the values each accepts.
 const numberIn = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...values) => (v) => v === null || values.includes(v);
@@ -37,14 +44,14 @@ const STATIC_FILES = new Map([
   ['/info-content.js', ['info-content.js', 'text/javascript']],
 ]);
 
+const baseHeaders = (type) => ({
+  'Content-Type': `${type}; charset=utf-8`,
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+});
 function send(res, status, type, body, headers = {}) {
-  res.writeHead(status, {
-    'Content-Type': `${type}; charset=utf-8`,
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
-    ...headers,
-  });
+  res.writeHead(status, { ...baseHeaders(type), ...headers });
   res.end(body);
 }
 const json = (res, status, value) => send(res, status, 'application/json', JSON.stringify(value));
@@ -65,8 +72,25 @@ async function readJson(req) {
 }
 
 function parseDays(value) {
+  if (value === 'all') return ALL_DAYS;
   const days = Math.floor(Number(value));
   return days >= 1 ? Math.min(days, 3650) : 30;
+}
+
+// A real calendar date in a range the date helpers handle, else a 400.
+function parseDate(value, name) {
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(value || '') && value >= '1970' && value < '3000'
+    && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+  if (!ok) throw httpError(400, `${name} must be a date, YYYY-MM-DD`);
+  return value;
+}
+
+function parseCount(query, name, { fallback, min, max = Number.MAX_SAFE_INTEGER }) {
+  const text = query.get(name);
+  if (text === null) return fallback;
+  const value = Number(text);
+  if (!/^\d+$/.test(text) || value < min || value > max) throw httpError(400, `Invalid ${name}`);
+  return value;
 }
 
 function createServer({ config, store, auth, scheduler, publicDir }) {
@@ -95,7 +119,54 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     return userSettings();
   }
 
+  const timeZone = () => config.timeZone || store.getSetting('timeZone') || 'UTC';
+  const data = (value) => ({ success: true, data: value });
+  const view = (query) => ({ days: parseDays(query.get('days')), timeZone: timeZone() });
+
+  async function exportData(res, query) {
+    const dataset = query.get('dataset');
+    const format = query.get('format');
+    if (!DATASETS.includes(dataset)) throw httpError(400, 'Unknown dataset');
+    if (!Object.hasOwn(FORMATS, format)) throw httpError(400, 'format must be csv or json');
+    const [from, to] = ['from', 'to'].map((key) => (query.get(key) ? parseDate(query.get(key), key) : null));
+    if (from && to && from > to) throw httpError(400, 'from is after to');
+    const name = [`fitbit-${dataset}`, from, to].filter(Boolean).join('_');
+    res.writeHead(200, {
+      ...baseHeaders(FORMATS[format]),
+      'Content-Disposition': `attachment; filename="${name}.${format}"`,
+    });
+    const chunks = exportChunks(store, { dataset, format, from, to, timeZone: timeZone() });
+    try {
+      await pipeline(Readable.from(chunks), res);
+    } catch (e) {
+      // pipeline has destroyed the response, so a partial file is not taken as complete.
+      if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[server] export ${dataset}: ${e.message}`);
+    }
+  }
+
   const gets = {
+    '/api/day': (query) => data(queries.dayView(store, {
+      date: parseDate(query.get('date'), 'date'), timeZone: timeZone(),
+    })),
+    '/api/sleep': (query) => data(queries.sleepView(store, view(query))),
+    '/api/heatmap': (query) => {
+      const { days, ...rest } = view(query);
+      return data(queries.heatmapView(store, { ...rest, days: Math.min(days, MAX_HEATMAP_DAYS) }));
+    },
+    '/api/body': (query) => data(queries.bodyView(store, view(query))),
+    '/api/training': (query) => data(queries.trainingView(store, view(query))),
+    '/api/workouts': (query) => data(queries.workoutsView(store, {
+      limit: parseCount(query, 'limit', { fallback: 50, min: 1, max: MAX_WORKOUTS }),
+      offset: parseCount(query, 'offset', { fallback: 0, min: 0 }),
+    })),
+    '/api/heart-rhythm': () => data(queries.heartRhythmView(store)),
+    '/api/heart-rhythm/ecg': (query) => {
+      const id = query.get('id');
+      if (!id) throw httpError(400, 'id is required');
+      const ecg = queries.ecgView(store, id);
+      if (!ecg) throw httpError(404, 'Unknown ECG');
+      return data(ecg);
+    },
     '/api/settings': userSettings,
     '/api/status': () => {
       const state = scheduler.status();
@@ -152,6 +223,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
 
     if (req.method === 'GET') {
       if (pathname === config.callbackPath) return callback(res, query);
+      if (pathname === '/api/export') return exportData(res, query);
       if (Object.hasOwn(gets, pathname)) return json(res, 200, gets[pathname](query));
       const file = STATIC_FILES.get(pathname);
       if (file) {

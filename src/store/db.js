@@ -210,6 +210,28 @@ class DataStore {
     return first ? { first, last } : null;
   }
 
+  // Oldest sample timestamp, or null.
+  oldestSample(kind) {
+    const { table, key } = SAMPLES[kind];
+    return this.db.prepare(`SELECT MIN(${key}) AS oldest FROM ${table}`).get().oldest;
+  }
+
+  // Up to `limit` samples of instants [from, to) that come after the timestamp
+  // `after`, ascending. For reading a long history in pieces.
+  getSamplePage(kind, { from, to, after = '', limit }) {
+    const { table, key } = SAMPLES[kind];
+    const unitMs = kind === 'spo2' ? 1000 : 60000;
+    return this.db.prepare(
+      `SELECT * FROM ${table} WHERE ${key} >= ? AND ${key} < ? AND ${key} > ? ORDER BY ${key} LIMIT ?`
+    ).all(bound(from, unitMs), bound(to, unitMs), after, limit).map((row) => ({ ...row }));
+  }
+
+  // First and last date of 'daily', 'scores' or 'sleep_sessions' (nulls if empty).
+  dateSpan(table) {
+    if (!['daily', 'scores', 'sleep_sessions'].includes(table)) throw new Error(`No dates in ${table}`);
+    return { ...this.db.prepare(`SELECT MIN(date) AS first, MAX(date) AS last FROM ${table}`).get() };
+  }
+
   // ---- sleep sessions ----
   // A session belongs to the local date on which it ended. It replaces stored
   // sessions that overlap it, because Google may revise a session's start.
@@ -253,6 +275,7 @@ class DataStore {
   countWorkouts() { return this.db.prepare('SELECT COUNT(*) AS n FROM workouts').get().n; }
   upsertEcg(rows) { this._upsertEvents('ecg', rows); }
   getEcg() { return this._events('ecg'); }
+  getEcgById(id) { return this._get('ecg', 'id', id); }
   upsertIrn(rows) { this._upsertEvents('irn', rows); }
   getIrn() { return this._events('irn'); }
 

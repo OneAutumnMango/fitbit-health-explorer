@@ -1,5 +1,6 @@
 // insights.js — read-only view payloads built from the local store.
 const { addDays } = require('./baselines');
+const { rhythmNotice } = require('./queries');
 
 // Trend series for the last `days` stored days.
 function getTrends(store, { days = 30 } = {}) {
@@ -91,10 +92,12 @@ function assembleFromStore(store, days) {
 }
 
 // Insights from the local store. Returns null if nothing is stored.
-function getCachedInsights(store, { days = 30 } = {}) {
+function getCachedInsights(store, { days = 30, now = new Date() } = {}) {
   const payload = assembleFromStore(store, days);
   if (!payload) return null;
   payload.cached = true;
+  payload.tracker = store.getSetting('tracker') ?? null;
+  payload.notice = rhythmNotice(store, now);
   return payload;
 }
 

@@ -1,0 +1,81 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createServer } = require('../../src/server/server');
+const { loadConfig } = require('../../src/server/config');
+const { DataStore } = require('../../src/store/db');
+
+async function start(t) {
+  const store = new DataStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-view-')) }).init();
+  const server = createServer({ config: loadConfig({}), store, auth: {}, scheduler: {}, publicDir: __dirname });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); store.close(); });
+  const get = (p) => fetch(`http://127.0.0.1:${server.address().port}${p}`);
+  return { get, store };
+}
+
+test('view routes answer {success, data} on an empty store', async (t) => {
+  const { get } = await start(t);
+  for (const p of ['/api/day?date=2026-06-01', '/api/sleep', '/api/sleep?days=all', '/api/heatmap?days=all',
+    '/api/body?days=7', '/api/workouts', '/api/workouts?limit=200&offset=0', '/api/heart-rhythm', '/api/training?days=abc']) {
+    const r = await get(p);
+    assert.equal(r.status, 200, p);
+    const body = await r.json();
+    assert.equal(body.success, true, p);
+    assert.ok(body.data, p);
+  }
+});
+
+test('bad input is 400, an unknown ECG 404', async (t) => {
+  const { get } = await start(t);
+  const bad = ['/api/day', '/api/day?date=2026-02-30', '/api/day?date=junk', '/api/day?date=9999-12-31',
+    '/api/workouts?limit=201', '/api/workouts?limit=0', '/api/workouts?limit=x', '/api/workouts?offset=-1',
+    '/api/workouts?offset=1.5', '/api/heart-rhythm/ecg', '/api/export', '/api/export?dataset=token&format=csv',
+    '/api/export?dataset=constructor&format=csv', '/api/export?dataset=daily&format=xml',
+    '/api/export?dataset=daily', '/api/export?dataset=daily&format=csv&from=junk',
+    '/api/export?dataset=daily&format=csv&from=2026-06-02&to=2026-06-01'];
+  for (const p of bad) {
+    const r = await get(p);
+    assert.equal(r.status, 400, p);
+    assert.equal((await r.json()).success, false, p);
+  }
+  assert.equal((await get('/api/heart-rhythm/ecg?id=nope')).status, 404);
+});
+
+test('one ECG with its waveform, by an id containing slashes', async (t) => {
+  const { get, store } = await start(t);
+  store.upsertEcg([{ id: 'users/1/x', start: '2026-06-01T00:00:00Z', samplingHz: 2, waveform: [1, 2] }]);
+  const body = await (await get(`/api/heart-rhythm/ecg?id=${encodeURIComponent('users/1/x')}`)).json();
+  assert.deepEqual(body.data.waveform, [1, 2]);
+});
+
+test('export is a downloadable attachment', async (t) => {
+  const { get, store } = await start(t);
+  store.upsertStepMinutes([{ minute: '2026-06-01T10:00Z', steps: 3 }]);
+  const csv = await get('/api/export?dataset=steps&format=csv&from=2026-06-01&to=2026-06-01');
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.equal(csv.headers.get('content-disposition'), 'attachment; filename="fitbit-steps_2026-06-01_2026-06-01.csv"');
+  assert.equal(csv.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(await csv.text(), 'minute,steps\r\n2026-06-01T10:00Z,3\r\n');
+  const json = await get('/api/export?dataset=steps&format=json');
+  assert.equal(json.headers.get('content-disposition'), 'attachment; filename="fitbit-steps.json"');
+  assert.deepEqual(await json.json(), [{ minute: '2026-06-01T10:00Z', steps: 3 }]);
+});
+
+test('insights carry the tracker and a heart rhythm notice; days=all is everything', async (t) => {
+  const { get, store } = await start(t);
+  store.upsertDailyMetric('2000-01-01', { steps: 1 });
+  store.upsertDailyMetric('2026-06-01', { steps: 2 });
+  store.setSetting('tracker', { name: 'Charge 6' });
+  const start14 = new Date(Date.now() - 86400000).toISOString();
+  store.upsertIrn([{ id: 'n', start: start14 }]);
+  const { data } = await (await get('/api/insights?days=all')).json();
+  assert.deepEqual(data.tracker, { name: 'Charge 6' });
+  assert.deepEqual(data.notice, { type: 'irn', id: 'n', start: start14, result: null });
+  assert.equal(data.dashboard.activity.steps.series.length, 2);
+  const trends = (await (await get('/api/trends?days=all')).json()).data;
+  assert.equal(trends.metrics.length, 2);
+});

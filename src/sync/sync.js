@@ -266,4 +266,4 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }
 
-module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, mergeDaily, isPermanent };
+module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, mergeDaily, isPermanent, mainSleep };

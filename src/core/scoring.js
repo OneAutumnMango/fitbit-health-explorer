@@ -29,11 +29,11 @@ function median(values) {
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }
 
-// The 7 "noon to noon" days ending on `date`, oldest first: 1440 booleans
+// The `count` "noon to noon" days ending on `date`, oldest first: 1440 booleans
 // (asleep) each, or null for a day whose window no non-nap session overlaps.
 // Naps still count as asleep minutes. Every day is the 24 hours before local
 // noon, so DST does not change its length.
-function sleepDays(sessions, date, timeZone, boundsOf = dayBounds) {
+function sleepDays(sessions, date, timeZone, boundsOf = dayBounds, count = SRI_DAYS) {
   const span = (x) => [Date.parse(x.start), Date.parse(x.end)];
   const spans = sessions.flatMap((s) => {
     const stages = s.stageTimeline?.length ? s.stageTimeline.filter((x) => x.type !== 'AWAKE') : [s];
@@ -41,7 +41,7 @@ function sleepDays(sessions, date, timeZone, boundsOf = dayBounds) {
   }).filter(([start, end]) => end > start);
   const nights = sessions.filter((s) => !s.nap).map(span);
 
-  return datesFrom(addDays(date, 1 - SRI_DAYS), date).map((day) => {
+  return datesFrom(addDays(date, 1 - count), date).map((day) => {
     const noon = Date.parse(boundsOf(day, timeZone)[1]) - 12 * 60 * MINUTE;
     const first = noon - DAY_MINUTES * MINUTE;
     if (!nights.some(([start, end]) => start < noon && end > first)) return null;
