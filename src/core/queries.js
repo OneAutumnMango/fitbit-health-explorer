@@ -159,9 +159,12 @@ function regularity(store, { days, timeZone }) {
 function sleepView(store, { days, timeZone }) {
   const end = latestDate(store, timeZone);
   const start = end && addDays(end, 1 - days);
-  const nights = end ? nightsOf(store.getSleepSessions(start, end)) : [];
+  const sessions = end ? store.getSleepSessions(start, end) : [];
+  const nights = nightsOf(sessions);
   const night = nights.filter((n) => n.start).at(-1);
   return {
+    // The stages by time of that night, as reported ([] if none were).
+    timeline: sessions.find((s) => night && !s.nap && s.start === night.start)?.stageTimeline ?? [],
     nights,
     averages: sleepAverages(nights),
     regularity: regularity(store, { days, timeZone }),

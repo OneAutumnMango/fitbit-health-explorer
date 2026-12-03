@@ -179,7 +179,7 @@ select, button {
 select:hover, button:hover { background: var(--field-bg-hover); }
 button { font-weight: 550; }
 button:active { transform: translateY(1px); }
-button:disabled { opacity: .45; cursor: not-allowed; }
+button:disabled, button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
@@ -225,6 +225,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 36px; }
 .chart-line.dashed { stroke-dasharray: 6 4; }
 .chart-dot { fill: var(--series, var(--accent)); stroke: var(--card-stroke); stroke-width: 1; }
 .chart-band { fill: var(--text-dim); opacity: 0.18; }
+.chart-reference { stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.bar-zero { fill: var(--text); }
 .chart-grid { stroke: var(--text-dim); stroke-width: 1; opacity: 0.18; }
 .chart-label { fill: var(--text-dim); font-size: 11px; font-family: inherit; }
 .figure rect[class^="c-"], .stage-list rect[class^="c-"] { fill: var(--series); }

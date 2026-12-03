@@ -48,7 +48,7 @@ test('line runs break at missing values', () => {
   assert.deepEqual(UI.runs([null]), []);
 });
 
-test('sleep timeline: reported segments, else estimated from totals', () => {
+test('sleep timeline: only reported segments', () => {
   const s = {
     start: '2026-06-01T22:00:00Z', end: '2026-06-02T00:00:00Z', durationMin: 120,
     stageTimeline: [
@@ -58,8 +58,8 @@ test('sleep timeline: reported segments, else estimated from totals', () => {
   };
   assert.deepEqual(UI.sleepSegments(s),
     [{ type: 'LIGHT', startMin: 0, endMin: 60 }, { type: 'DEEP', startMin: 60, endMin: 120 }]);
-  const estimated = UI.sleepSegments({ durationMin: 100, stages: { LIGHT: 60, DEEP: 40 } });
-  assert.equal(estimated.reduce((a, x) => a + x.endMin - x.startMin, 0), 100);
+  // No reported segments: nothing is invented from the totals.
+  assert.deepEqual(UI.sleepSegments({ durationMin: 100, stages: { LIGHT: 60, DEEP: 40 } }), []);
   assert.deepEqual(UI.sleepSegments({}), []);
 });
 
@@ -106,4 +106,39 @@ test('workout paging', () => {
 
 test('small steps are ones that labels with one decimal show exactly', () => {
   assert.deepEqual(UI.niceTicks(15, 16, 4), [15, 15.5, 16]);
+});
+
+test('tick labels have the precision of the tick step', () => {
+  assert.deepEqual(UI.tickLabels([33.4, 33.45, 33.5]), ['33.40', '33.45', '33.50']);
+  assert.deepEqual(UI.tickLabels([99.8, 99.9, 100, 100.1]), ['99.8', '99.9', '100.0', '100.1']);
+  assert.deepEqual(UI.tickLabels([0, 25, 50]), ['0', '25', '50']);
+});
+
+test('backfill redraws only when it finishes or the range shown gains data', () => {
+  const at = (oldest, done = false) => ({ done, oldest });
+  const today = '2026-06-30';
+  assert.equal(UI.backfillMark(at('2026-05-01'), '30', today), UI.backfillMark(at('2026-04-01'), '30', today));
+  assert.notEqual(UI.backfillMark(at('2026-06-20'), '30', today), UI.backfillMark(at('2026-06-19'), '30', today));
+  assert.notEqual(UI.backfillMark(at('2026-05-01'), '30', today), UI.backfillMark(at('2026-05-01', true), '30', today));
+  assert.notEqual(UI.backfillMark(at('2020-02-01'), 'all', today), UI.backfillMark(at('2020-01-01'), 'all', today));
+  assert.equal(UI.backfillMark(undefined, '30', today), UI.backfillMark(null, '30', today));
+});
+
+test('too many days for the width are averaged into groups', () => {
+  assert.deepEqual(UI.binBars(['a', 'b'], [[1, 2]], 5), { size: 1, x: ['a', 'b'], values: [[1, 2]] });
+  assert.deepEqual(UI.binBars(['a', 'b', 'c', 'd', 'e'], [[2, 4, null, null, 0], [1, null, null, null, 0]], 3),
+    { size: 2, x: ['a', 'c', 'e'], values: [[3, null, 0], [1, null, 0]] });
+});
+
+test('lines break across long gaps in time', () => {
+  assert.deepEqual(UI.runs([1, 2, 3, 4], [0, 5, 100, 105], 15), [[0, 1], [2, 3]]);
+});
+
+test('only the newest of overlapping requests is current', () => {
+  const next = UI.latestOnly();
+  const first = next();
+  assert.equal(first(), true);
+  const second = next();
+  assert.equal(first(), false);
+  assert.equal(second(), true);
 });

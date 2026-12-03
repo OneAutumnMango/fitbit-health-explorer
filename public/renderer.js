@@ -36,9 +36,35 @@
   const context = () => ({ days: daysSelect.value, api, openInfo, openSettings });
   const title = () => h('h2', { class: 'page-title', text: UI.TABS.find((t) => t.id === tab).label });
 
-  // The data version: a new sync or more fetched history means a redraw.
+  // The data version: a new sync, or backfill that matters to the range shown.
   const viewKey = () => [tab, daysSelect.value, status?.connected, status?.lastSyncAt,
-    status?.backfill?.oldest, status?.backfill?.done].join('|');
+    UI.backfillMark(status?.backfill, daysSelect.value)].join('|');
+
+  // What the user has opened, scrolled or focused in the view, to put back after
+  // a redraw of the same tab.
+  const FOCUSABLE = 'a[href], button, input, select, summary, [tabindex]';
+  const nameOf = (el) => el.id || [el.tagName, el.getAttribute('aria-label') || el.textContent].join(':');
+  const named = (name) => [...view.querySelectorAll(FOCUSABLE)].filter((el) => nameOf(el) === name);
+  function viewState() {
+    const el = view.contains(document.activeElement) ? document.activeElement : null;
+    return {
+      open: [...view.querySelectorAll('details[open]')].map((d) => d.dataset.key),
+      scrolls: [...view.querySelectorAll('.table-wrap')].map((w) => [w.getAttribute('aria-label'), w.scrollLeft, w.scrollTop]),
+      focus: el && { name: nameOf(el), index: named(nameOf(el)).indexOf(el) },
+    };
+  }
+  function restore({ open, scrolls, focus }) {
+    for (const details of view.querySelectorAll('details')) {
+      if (!open.includes(details.dataset.key)) continue;
+      details.fill?.();
+      details.open = true;
+    }
+    for (const [label, left, top] of scrolls) {
+      const wrap = [...view.querySelectorAll('.table-wrap')].find((w) => w.getAttribute('aria-label') === label);
+      wrap?.scrollTo(left, top);
+    }
+    if (focus) named(focus.name)[focus.index]?.focus({ preventScroll: true });
+  }
 
   // Load and draw the current tab if what it shows is out of date. Never calls Google.
   async function showView() {
@@ -54,28 +80,33 @@
 
     if (view.dataset.tab !== tab) {
       view.dataset.tab = tab;
+      view.dataset.drawn = '';
       view.replaceChildren(title(), h('p', { class: 'loading', role: 'status', text: 'Loading…' }));
     }
     if (!definition) {
       view.replaceChildren(title(), UI.emptyState('Not built yet', 'This section arrives in a later update.', { big: true, icon: '🚧' }));
       return;
     }
+    const range = `${tab}|${daysSelect.value}`;
     try {
       const data = definition.load ? await definition.load(api, context()) : null;
       if (request !== viewRequest) return;
-      const focused = view.contains(document.activeElement) ? document.activeElement.id : null;
       const root = h('div');
+      definition.render(root, data, context()); // charts draw once on the page
+      const before = view.dataset.drawn ? viewState() : null;
       // Charts draw a frame later; hold the height so the scroll position stays.
       view.style.minHeight = `${view.offsetHeight}px`;
       requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { view.style.minHeight = ''; })));
-      view.replaceChildren(title(), root); // charts size themselves once on the page
-      definition.render(root, data, context());
-      if (focused) $(focused)?.focus({ preventScroll: true });
+      view.replaceChildren(title(), root);
+      view.dataset.drawn = range;
+      if (before) restore(before);
     } catch (e) {
       if (request !== viewRequest) return;
       shown = null; // try again at the next poll
-      view.replaceChildren(title(), UI.emptyState('Could not load this section', e.message, { big: true, icon: '⚠' }));
       console.warn(`[tab ${tab}] ${e.message}`);
+      if (view.dataset.drawn === range) return; // keep what is on screen
+      view.dataset.drawn = '';
+      view.replaceChildren(title(), UI.emptyState('Could not load this section', e.message, { big: true, icon: '⚠' }));
     }
   }
 
@@ -115,21 +146,31 @@
     return status.connected && !status.needsReconnect && !status.lastSyncAt && !status.lastError;
   }
 
+  // Only written on change, so that live regions are not announced again.
+  function setText(id, text) {
+    if ($(id).textContent !== text) $(id).textContent = text;
+  }
   function setMeta(id, text) {
     $(id).hidden = !text;
-    $(id).textContent = text || '';
+    setText(id, text || '');
   }
 
   function renderStatus() {
     const { connected, needsReconnect, lastSyncAt } = status;
     const live = connected && !needsReconnect;
     $('status-dot').className = 'status-dot' + (live ? ' connected' : '');
-    $('status-text').textContent = live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected';
+    setText('status-text', live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected');
     loginBtn.hidden = live;
     logoutBtn.hidden = !connected;
-    refreshBtn.disabled = !live || isUpdating();
-    refreshBtn.textContent = syncing ? 'Syncing…' : 'Refresh now';
-    $('banners').replaceChildren(...bannerMessages().map((text) => h('div', { class: 'banner', text })));
+    refreshBtn.disabled = !live;
+    // While busy the button stays focusable, so keyboard focus is not lost.
+    refreshBtn.setAttribute('aria-disabled', String(isUpdating()));
+    setText('refresh-btn', syncing ? 'Syncing…' : 'Refresh now');
+    const messages = bannerMessages();
+    const current = [...$('banners').children].map((el) => el.textContent);
+    if (JSON.stringify(messages) !== JSON.stringify(current)) {
+      $('banners').replaceChildren(...messages.map((text) => h('div', { class: 'banner', text })));
+    }
     setMeta('tracker-text', connected && UI.trackerText(status.tracker));
     setMeta('backfill-text', connected && UI.backfillText(status.backfill));
 
@@ -157,6 +198,7 @@
   }
 
   refreshBtn.addEventListener('click', async () => {
+    if (isUpdating()) return;
     syncing = true;
     refreshFailed = null;
     renderStatus();

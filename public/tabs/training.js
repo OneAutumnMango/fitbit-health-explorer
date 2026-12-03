@@ -8,6 +8,7 @@
     { key: 'peak', name: 'Peak', cls: 'c-peak', pattern: 'dots' },
   ];
   let offset = 0; // the workout page, kept across redraws
+  const pageRequest = UI.latestOnly();
 
   function loadCards(rows, ctx) {
     const x = rows.map((r) => r.date);
@@ -102,12 +103,16 @@
       );
     };
 
+    const error = h('p', { class: 'sub', role: 'alert', hidden: true });
+    card.append(error);
+    // A reply that a later click has overtaken is dropped.
     async function go(next, focusId) {
+      const current = pageRequest();
       const res = await ctx.api.getWorkouts({ limit: PAGE, offset: next });
-      if (res.success === false) {
-        body.append(h('p', { class: 'sub', role: 'alert', text: res.message }));
-        return;
-      }
+      if (!current()) return;
+      error.hidden = res.success !== false;
+      error.textContent = res.success === false ? res.message : '';
+      if (res.success === false) return;
       offset = next;
       draw(res.data);
       const wanted = body.querySelector('#' + focusId);

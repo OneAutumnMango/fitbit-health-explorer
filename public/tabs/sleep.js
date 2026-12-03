@@ -10,7 +10,7 @@
   // The stage-by-time graph of one night.
   function timeline(night) {
     const segments = UI.sleepSegments(night);
-    if (!segments.length) return null;
+    if (!segments.length) return h('p', { class: 'sub', text: 'No stage-by-time record for this night.' });
     const totalMin = Math.max(1, night.durationMin || Math.ceil(segments.at(-1).endMin));
     const startMs = Date.parse(night.start);
     const W = 1000, H = 122;
@@ -193,7 +193,7 @@
     if (!samples.length) return UI.emptyCard('Overnight SpO₂', 'No oxygen readings during the latest night.');
     const card = UI.card('Overnight SpO₂');
     card.append(UI.lineChart({
-      title: 'SpO₂ during the latest night', unit: '%', time: true, x: samples.map((s) => Date.parse(s.ts)),
+      title: 'SpO₂ during the latest night', unit: '%', time: true, maxGap: 15 * 60000, x: samples.map((s) => Date.parse(s.ts)),
       series: [{ name: 'SpO₂', values: samples.map((s) => s.value), cls: 'c-accent' }],
     }));
     return card;
@@ -215,15 +215,9 @@
   }
 
   UI.registerTab('sleep', {
-    async load(api, { days }) {
-      const [sleep, insights] = await Promise.all([
-        UI.ok(api.getSleep({ days })), UI.ok(api.getCachedInsights({ days })),
-      ]);
-      // The stage-by-time segments come with the dashboard.
-      return { sleep, latest: insights?.dashboard?.sleep.latest };
-    },
-    render(root, { sleep, latest }, ctx) {
-      const { nights, averages, regularity, spo2Night, skinTemp } = sleep;
+    load: (api, { days }) => UI.ok(api.getSleep({ days })),
+    render(root, sleep, ctx) {
+      const { nights, averages, regularity, spo2Night, skinTemp, timeline: stageTimeline } = sleep;
       const main = nights.filter((n) => n.start);
       if (!nights.length && !skinTemp.length && !regularity.days.length) {
         root.append(UI.emptyState('No sleep recorded in this range',
@@ -232,15 +226,13 @@
         return;
       }
       const night = main.at(-1);
-      // The same night's reported segments, when the dashboard has them.
-      const detailed = night && latest?.start === night.start ? { ...night, stageTimeline: latest.stageTimeline } : night;
       const naps = nights.flatMap((n) => n.naps.map((nap) => ({ ...nap, date: n.date })));
       const napCard = naps.length ? UI.card('Naps', { wide: true }) : null;
       napCard?.append(UI.table(['Date', 'From', 'To', 'Asleep'], naps.reverse().map((n) => [
         UI.fmtDate(n.date), UI.fmtClock(n.start), UI.fmtClock(n.end), UI.fmtDuration(n.asleepMin)]), 'Naps'));
       root.append(
         h('div', { class: 'grid charts' }, [
-          detailed ? nightCard(detailed) : null,
+          night ? nightCard({ ...night, stageTimeline }) : null,
           stageChart(main),
           efficiencyChart(main),
           averagesCard(averages),

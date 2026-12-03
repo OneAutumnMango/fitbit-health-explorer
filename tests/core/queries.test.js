@@ -22,6 +22,7 @@ test('every view is empty, not broken, with no data', (t) => {
   const day = q.dayView(store, { date: '2026-06-01', timeZone: 'UTC' });
   assert.deepEqual([day.hr, day.steps, day.spo2, day.histogram, day.wear, day.wearMinutes], [[], [], [], [], [], 0]);
   assert.deepEqual(q.sleepView(store, { days: 30, timeZone: 'UTC' }), {
+    timeline: [],
     nights: [],
     averages: { nights: 0, durationMin: null, asleepMin: null, efficiency: null, stages: {} },
     regularity: { days: [], sri: null }, spo2Night: [], skinTemp: [],
@@ -201,4 +202,16 @@ test('lists and the notice do not load waveforms', (t) => {
     { id: 'b', start: '2026-06-01T00:00:00Z', avgHr: null, result: null, samplingHz: null, scaling: null, seconds: null },
   ]);
   assert.equal(q.rhythmNotice(store, new Date('2026-06-20T00:00:00Z')).id, 'a');
+});
+
+test('sleep view carries the real timeline of the latest main night, not of a later nap', (t) => {
+  const store = open(t);
+  const timeline = [{ type: 'DEEP', start: '2026-05-31T23:00:00Z', end: '2026-06-01T00:00:00Z', minutes: 60 }];
+  store.upsertSleepSessions([
+    { start: '2026-05-31T23:00:00Z', end: '2026-06-01T06:00:00Z', durationMin: 420, asleepMin: 400, stageTimeline: timeline, nap: false },
+    { start: '2026-06-02T13:00:00Z', end: '2026-06-02T13:30:00Z', durationMin: 30, asleepMin: 25, nap: true },
+  ], 'UTC');
+  assert.deepEqual(q.sleepView(store, { days: 30, timeZone: 'UTC' }).timeline, timeline);
+  store.reset();
+  assert.deepEqual(q.sleepView(store, { days: 30, timeZone: 'UTC' }).timeline, []);
 });

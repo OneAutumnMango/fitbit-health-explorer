@@ -74,63 +74,82 @@
     return Array.from({ length: count }, (_, i) => Math.round((i * (n - 1)) / (count - 1)));
   }
 
-  // Index groups of consecutive known values.
-  function runs(values) {
+  // Tick labels with as many decimals as the step between ticks needs.
+  function tickLabels(ticks) {
+    const step = ticks.length > 1 ? ticks[1] - ticks[0] : 0;
+    let decimals = 0;
+    while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6) decimals++;
+    return ticks.map((t) => t.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
+  }
+
+  // Index groups of consecutive known values; with positions `at`, a step longer
+  // than `maxGap` also starts a new group.
+  function runs(values, at, maxGap = Infinity) {
     const found = [];
     let current = null;
     values.forEach((v, i) => {
       if (!Number.isFinite(v)) { current = null; return; }
-      if (!current) found.push(current = []);
+      if (!current || (at && at[i] - at[i - 1] > maxGap)) found.push(current = []);
       current.push(i);
     });
     return found;
   }
 
-  // [{type, startMin, endMin}] of one night. Without reported segments the order
-  // is estimated from the stage totals.
+  // [{type, startMin, endMin}] of one night, from the reported segments only.
   function sleepSegments(s) {
     const ms = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
-    if (s?.stageTimeline?.length) {
-      const startMs = ms(s.start), endMs = ms(s.end);
-      let cursor = 0;
-      const out = [];
-      for (const seg of s.stageTimeline) {
-        const mins = Number(seg.minutes || 0);
-        if (!seg.type || mins <= 0) continue;
-        let startMin = cursor, endMin = cursor + mins;
-        if (startMs != null && ms(seg.start) != null) startMin = (ms(seg.start) - startMs) / 60000;
-        if (startMs != null && ms(seg.end) != null) endMin = (ms(seg.end) - startMs) / 60000;
-        if (endMin <= startMin) endMin = startMin + mins;
-        cursor = endMin;
-        out.push({ type: seg.type, startMin: Math.max(0, startMin), endMin: Math.max(0, endMin) });
-      }
-      out.sort((a, b) => a.startMin - b.startMin);
-      const total = s.durationMin
-        || (startMs != null && endMs != null ? Math.max(1, Math.round((endMs - startMs) / 60000)) : 0);
-      return out.filter((x) => x.endMin > x.startMin && (!total || x.startMin < total))
-        .map((x) => ({ ...x, endMin: total ? Math.min(x.endMin, total) : x.endMin }));
-    }
-    const total = s?.durationMin || 0;
-    if (!s?.stages || total <= 0) return [];
-    // A typical sleep cycle, repeated.
-    const remain = { LIGHT: 0, DEEP: 0, REM: 0, AWAKE: 0, ...s.stages };
-    const out = [];
+    if (!s?.stageTimeline?.length) return [];
+    const startMs = ms(s.start), endMs = ms(s.end);
     let cursor = 0;
-    const add = (type, mins) => {
-      mins = Math.min(mins, total - cursor);
-      if (mins <= 0) return;
-      remain[type] -= mins;
-      out.push({ type, startMin: cursor, endMin: cursor + mins });
-      cursor += mins;
-    };
-    const cycles = 5;
-    for (let c = 0; c < cycles; c++) {
-      for (const type of ['LIGHT', 'DEEP', 'LIGHT', 'REM', 'AWAKE']) {
-        add(type, Math.min(remain[type], Math.ceil((s.stages[type] || 0) / cycles)));
-      }
+    const out = [];
+    for (const seg of s.stageTimeline) {
+      const mins = Number(seg.minutes || 0);
+      if (!seg.type || mins <= 0) continue;
+      let startMin = cursor, endMin = cursor + mins;
+      if (startMs != null && ms(seg.start) != null) startMin = (ms(seg.start) - startMs) / 60000;
+      if (startMs != null && ms(seg.end) != null) endMin = (ms(seg.end) - startMs) / 60000;
+      if (endMin <= startMin) endMin = startMin + mins;
+      cursor = endMin;
+      out.push({ type: seg.type, startMin: Math.max(0, startMin), endMin: Math.max(0, endMin) });
     }
-    for (const type of ['LIGHT', 'DEEP', 'REM', 'AWAKE']) add(type, remain[type]);
-    return out;
+    out.sort((a, b) => a.startMin - b.startMin);
+    const total = s.durationMin
+      || (startMs != null && endMs != null ? Math.max(1, Math.round((endMs - startMs) / 60000)) : 0);
+    return out.filter((x) => x.endMin > x.startMin && (!total || x.startMin < total))
+      .map((x) => ({ ...x, endMin: total ? Math.min(x.endMin, total) : x.endMin }));
+  }
+
+  // Average the values of each `size` dates when there are more than `max`.
+  // A group without any value stays null.
+  function binBars(x, values, max) {
+    const size = Math.max(1, Math.ceil(x.length / Math.max(1, max)));
+    if (size === 1) return { size, x, values };
+    const starts = Array.from({ length: Math.ceil(x.length / size) }, (_, i) => i * size);
+    return {
+      size,
+      x: starts.map((i) => x[i]),
+      values: values.map((column) => starts.map((i) => {
+        const known = column.slice(i, i + size).filter(Number.isFinite);
+        return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+      })),
+    };
+  }
+
+  // Changes when a tab showing `days` should be redrawn because of the backfill:
+  // when it finishes, or when it reaches into the range shown.
+  function backfillMark(backfill, days, today = new Date().toISOString().slice(0, 10)) {
+    if (backfill?.done) return 'done';
+    const oldest = backfill?.oldest;
+    if (!oldest) return 'pending';
+    if (days === 'all') return oldest;
+    const start = new Date(Date.parse(today) - (Number(days) - 1) * 86400000).toISOString().slice(0, 10);
+    return oldest > start ? oldest : 'covered';
+  }
+
+  // next() starts a request and returns a check that no later one has started.
+  function latestOnly() {
+    let newest = 0;
+    return () => { const mine = ++newest; return () => mine === newest; };
   }
 
   function pageInfo(total, limit, offset) {
@@ -264,9 +283,11 @@
   // The values behind a chart, built only when opened.
   function dataTable(headers, rows, caption) {
     const details = h('details', { class: 'chart-data' }, [h('summary', { text: 'Show values' })]);
-    details.addEventListener('toggle', () => {
-      if (details.open && details.childElementCount === 1) details.append(table(headers, rows(), caption));
-    });
+    details.dataset.key = caption;
+    details.fill = () => {
+      if (details.childElementCount === 1) details.append(table(headers, rows(), caption));
+    };
+    details.addEventListener('toggle', () => { if (details.open) details.fill(); });
     return details;
   }
 
@@ -310,6 +331,8 @@
       const mark = svg('svg', { width: 18, height: 12, 'aria-hidden': 'true', focusable: 'false' });
       if (item.kind === 'box') mark.append(...filled({ x: 3, y: 0, width: 12, height: 12, rx: 2 }, item.cls, item.pattern));
       else if (item.kind === 'band') mark.append(svg('rect', { x: 0, y: 1, width: 18, height: 10, class: 'chart-band' }));
+      else if (item.kind === 'reference') mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: 'chart-reference' }));
+      else if (item.kind === 'zero') mark.append(svg('rect', { x: 3, y: 8, width: 12, height: 3, class: 'bar-zero' }));
       else if (item.kind === 'dot') mark.append(svg('circle', { cx: 9, cy: 6, r: 3, class: 'chart-dot ' + item.cls }));
       else mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: `chart-line ${item.cls}${item.kind === 'dash' ? ' dashed' : ''}` }));
       return h('li', {}, [mark, h('span', { text: item.name })]);
@@ -317,16 +340,17 @@
   }
 
   // The frame shared by the charts: y gridlines and labels, x labels.
-  function frame(width, { height, ticks, xLabels, xTitle, yFormat, label }) {
+  function frame(width, { height, ticks, xLabels, xTitle, label }) {
     const left = 44, right = 12, top = 8, bottom = 38;
     const plotW = Math.max(10, width - left - right), plotH = height - top - bottom;
     const root = svg('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': label });
     const lo = ticks[0], hi = ticks.at(-1);
     const y = (v) => top + (1 - (v - lo) / (hi - lo)) * plotH;
-    for (const t of ticks) {
+    const texts = tickLabels(ticks);
+    for (const [n, t] of ticks.entries()) {
       root.append(
         svg('line', { x1: left, x2: left + plotW, y1: y(t), y2: y(t), class: 'chart-grid' }),
-        svg('text', { x: left - 6, y: y(t) + 3.5, 'text-anchor': 'end', class: 'chart-label', text: yFormat(t) }),
+        svg('text', { x: left - 6, y: y(t) + 3.5, 'text-anchor': 'end', class: 'chart-label', text: texts[n] }),
       );
     }
     for (const { at, text, anchor } of xLabels(plotW)) {
@@ -360,10 +384,12 @@
   // x: dates 'YYYY-MM-DD', or instants in ms with `time: true`.
   // series: [{name, values, cls, dash, dots (dots only), pointsOnly}]
   // band: {name, low: [], high: []}
-  function lineChart({ title, unit = '', x, series, band, time = false, height = 220, yFormat = fmtNum }) {
+  // reference: {name, value}, a horizontal line. maxGap (ms, time charts) breaks lines.
+  function lineChart({ title, unit = '', x, series, band, reference, time = false, maxGap, height = 220 }) {
     const all = [...series.flatMap((s) => s.values), ...(band ? [...band.low, ...band.high] : [])]
       .filter(Number.isFinite);
     if (!all.length) return emptyState('No data yet', `${title}: nothing to chart in this range.`);
+    if (Number.isFinite(reference?.value)) all.push(reference.value);
     const ticks = niceTicks(Math.min(...all), Math.max(...all), 4);
     const xText = time ? fmtClock : fmtDate;
     const format = time ? (t) => fmtClock(t) : (t) => t;
@@ -374,7 +400,7 @@
         return time ? ((x[i] - x[0]) / (x.at(-1) - x[0] || 1)) * plotW : (i / (x.length - 1)) * plotW;
       };
       const f = frame(width, {
-        height, ticks, yFormat, xTitle: time ? 'Time' : 'Date', label: summaryOf(title, unit, series),
+        height, ticks, xTitle: time ? 'Time' : 'Date', label: summaryOf(title, unit, series),
         xLabels: (plotW) => {
           const picked = labelIndexes(x.length, width < 420 ? 3 : 5);
           return picked.map((i, n) => ({ at: at(i, plotW), text: xText(x[i]), anchor: anchorFor(n, picked.length) }));
@@ -390,8 +416,13 @@
           f.root.append(svg('polygon', { points: [...upper, ...lower].join(' '), class: 'chart-band' }));
         }
       }
+      if (Number.isFinite(reference?.value)) {
+        f.root.append(svg('line', {
+          x1: f.left, x2: f.left + f.plotW, y1: f.y(reference.value), y2: f.y(reference.value), class: 'chart-reference',
+        }, [svg('title', { text: `${reference.name}: ${fmtNum(reference.value)} ${unit}` })]));
+      }
       for (const s of series) {
-        const grouped = runs(s.values);
+        const grouped = runs(s.values, time ? x : null, maxGap);
         const dense = x.length > 60;
         for (const run of grouped) {
           if (!s.pointsOnly && run.length > 1) {
@@ -416,6 +447,10 @@
     const items = series.length > 1 || band
       ? series.map((s) => ({ name: s.name, cls: s.cls, kind: s.pointsOnly ? 'dot' : s.dash ? 'dash' : 'line' })) : [];
     if (band) items.push({ name: band.name, kind: 'band' });
+    if (Number.isFinite(reference?.value)) {
+      if (!items.length) items.push({ name: series[0].name, cls: series[0].cls, kind: 'line' });
+      items.push({ name: `${reference.name} ${fmtNum(reference.value)}`, kind: 'reference' });
+    }
     const rows = () => x.map((value, i) => [
       time ? fmtClock(value) : fmtDateYear(value),
       ...series.map((s) => fmtNum(s.values[i])),
@@ -427,48 +462,59 @@
     });
   }
 
-  // Bars per date, stacked bottom to top in the order of `series`.
+  // Bars per date, stacked bottom to top in the order of `series`. A zero has a
+  // mark on the baseline; a date without data has nothing. Too many dates for
+  // the width are averaged in groups.
   // series: [{name, values, cls, pattern}]
-  function barChart({ title, unit = '', x, series, height = 220, yFormat = fmtNum, valueFormat = fmtNum }) {
-    const totals = x.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
-    const present = x.map((_, i) => series.some((s) => Number.isFinite(s.values[i])));
+  function barChart({ title, unit = '', x, series, height = 220, valueFormat = fmtNum }) {
+    const hasValue = (columns, i) => columns.some((v) => Number.isFinite(v[i]));
+    const daily = series.map((s) => s.values);
+    const present = x.map((_, i) => hasValue(daily, i));
     if (!present.some(Boolean)) return emptyState('No data yet', `${title}: nothing to chart in this range.`);
-    const ticks = niceTicks(0, Math.max(...totals) || 1, 4);
+    const totalAt = (columns, i) => columns.reduce((sum, v) => sum + (v[i] || 0), 0);
+    const note = h('p', { class: 'chart-unit', hidden: true });
 
     const draw = (width) => {
+      const bins = binBars(x, daily, Math.floor((width - 56) / 3));
+      note.hidden = bins.size === 1;
+      note.textContent = `Each bar is the daily average of ${bins.size} days.`;
+      const ticks = niceTicks(0, Math.max(...bins.x.map((_, i) => totalAt(bins.values, i))) || 1, 4);
       const f = frame(width, {
-        height, ticks, yFormat, xTitle: 'Date', label: summaryOf(title, unit, series),
+        height, ticks, xTitle: 'Date', label: summaryOf(title, unit, series),
         xLabels: (plotW) => {
-          const slot = plotW / x.length;
-          const picked = labelIndexes(x.length, width < 420 ? 3 : 5);
-          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: fmtDate(x[i]), anchor: anchorFor(n, picked.length) }));
+          const slot = plotW / bins.x.length;
+          const picked = labelIndexes(bins.x.length, width < 420 ? 3 : 5);
+          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: fmtDate(bins.x[i]), anchor: anchorFor(n, picked.length) }));
         },
       });
-      const slot = f.plotW / x.length;
-      const barW = Math.max(1, Math.min(28, slot * 0.72));
-      x.forEach((date, i) => {
-        if (!present[i]) return;
+      const slot = f.plotW / bins.x.length;
+      const barW = Math.min(28, slot * 0.72);
+      bins.x.forEach((date, i) => {
+        if (!hasValue(bins.values, i)) return;
+        const left = f.left + i * slot + (slot - barW) / 2;
         let base = 0;
         const group = svg('g', {}, [svg('title', {
-          text: `${fmtDate(date)}: ${series.map((s) => `${s.name} ${valueFormat(s.values[i])}`).join(', ')}`,
+          text: `${bins.size > 1 ? `${bins.size} days from ` : ''}${fmtDate(date)}: ${series.map((s, n) => `${s.name} ${valueFormat(bins.values[n][i])}`).join(', ')}`,
         })]);
-        for (const s of series) {
-          const v = s.values[i];
-          if (!(v > 0)) continue;
+        series.forEach((s, n) => {
+          const v = bins.values[n][i];
+          if (!(v > 0)) return;
           const top = f.y(base + v);
           group.append(...filled({
-            x: f.left + i * slot + (slot - barW) / 2, y: top, width: barW, height: Math.max(0.5, f.y(base) - top),
+            x: left, y: top, width: barW, height: Math.max(0.5, f.y(base) - top),
           }, s.cls, barW >= 5 ? s.pattern : null));
           base += v;
-        }
+        });
+        if (!base) group.append(svg('rect', { x: left, y: f.y(0) - 3, width: barW, height: 3, class: 'bar-zero' }));
         f.root.append(group);
       });
       return f.root;
     };
 
+    const items = series.length > 1 ? series.map((s) => ({ name: s.name, cls: s.cls, pattern: s.pattern, kind: 'box' })) : [];
+    if (x.some((_, i) => present[i] && !totalAt(daily, i))) items.push({ name: 'Zero (a gap means no data)', kind: 'zero' });
     return figure({
-      title, unit, plot: responsive(draw),
-      items: series.length > 1 ? series.map((s) => ({ name: s.name, cls: s.cls, pattern: s.pattern, kind: 'box' })) : [],
+      title, unit, items, plot: h('div', {}, [responsive(draw), note]),
       headers: ['Date', ...series.map((s) => s.name)],
       rows: () => x.map((date, i) => [fmtDateYear(date), ...series.map((s) => valueFormat(s.values[i]))])
         .filter((_, i) => present[i]).reverse(),
@@ -591,7 +637,7 @@
   const api = {
     STAGES, stageSummary,
     fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, titleCase, relativeTime,
-    niceTicks, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
+    niceTicks, tickLabels, binBars, backfillMark, latestOnly, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
     backfillText, trackerText, noticeText,
     TABS, tabFromHash, registerTab, getTab, ok,
     h, svg, section, card, emptyState, emptyCard, stat, stats, table, dataTable,
