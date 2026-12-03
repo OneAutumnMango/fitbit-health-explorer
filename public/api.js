@@ -1,0 +1,32 @@
+// api.js — fetch wrapper for the server's JSON API. Failures come back as
+// { success: false, message } instead of throwing.
+(function () {
+  function createApi(fetchFn) {
+    async function call(url, options) {
+      try { return await (await fetchFn(url, options)).json(); }
+      catch (e) { return { success: false, message: e.message }; }
+    }
+    const post = (url, body = {}) => call(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const days = (value) => `?days=${encodeURIComponent(value)}`;
+    const getCachedInsights = ({ days: n }) => call('/api/insights' + days(n));
+
+    return {
+      status: () => call('/api/status'),
+      getCachedInsights,
+      // Sync with Google now, then read the result.
+      getInsights: async (opts) => {
+        const synced = await post('/api/sync');
+        return synced.success ? getCachedInsights(opts) : synced;
+      },
+      getTrends: ({ days: n }) => call('/api/trends' + days(n)),
+      startAuth: () => call('/api/auth/start'),
+      completeAuth: (url) => post('/api/auth/complete', { url }),
+      logout: () => post('/api/auth/disconnect'),
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { createApi };
+  else window.healthAPI = createApi(window.fetch.bind(window));
+}());

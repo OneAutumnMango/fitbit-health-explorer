@@ -24,16 +24,18 @@
         <option value="90">Last 90 days</option>
       </select>
       <button class="btn-ghost icon-btn" id="theme-toggle" title="Toggle light / dark">🌙</button>
-      <button class="btn-ghost" id="refresh-btn" disabled>Refresh</button>
+      <button class="btn-ghost" id="refresh-btn" disabled>Refresh now</button>
       <button class="btn-primary" id="login-btn">Connect with Google</button>
       <button class="btn-ghost" id="logout-btn" hidden>Disconnect</button>
     </div>
   </header>
 
   <main>
+    <div id="banners"></div>
+
     <div id="notice" class="notice">
       <span class="big">🔐</span>
-      Connect your Google account to load your Fitbit health data.
+      <span id="notice-text">Connect your Google account to load your Fitbit health data.</span>
     </div>
 
     <div id="dashboard" hidden>
@@ -88,13 +90,6 @@
 
       <div class="section-title">Profile</div>
       <div class="grid" id="profile-grid"></div>
-
-      <div class="raw-wrap">
-        <details>
-          <summary>Raw API response (debug)</summary>
-          <pre id="raw-json"></pre>
-        </details>
-      </div>
     </div>
   </main>
 
@@ -106,6 +101,22 @@
     </div>
   </div>
 
+  <div id="connect-modal" class="modal" hidden>
+    <div class="modal-backdrop" id="connect-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+      <button class="modal-close" id="connect-close" aria-label="Close">✕</button>
+      <h2 id="connect-title">Connect with Google</h2>
+      <p><a id="connect-link" target="_blank" rel="noopener">Open the Google sign-in page</a></p>
+      <p>If the page you land on after signing in does not load, copy its address and paste it here.</p>
+      <form id="connect-form" class="connect-form">
+        <input id="connect-url" type="text" autocomplete="off" aria-label="Redirect address" placeholder="http://localhost:8080/oauth/callback?code=…" />
+        <button class="btn-primary" type="submit">Finish</button>
+      </form>
+      <p id="connect-message" class="err" role="alert"></p>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

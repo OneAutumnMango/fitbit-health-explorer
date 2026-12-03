@@ -1,8 +1,8 @@
 {
   "name": "fitbit-health-explorer",
   "version": "1.0.0",
-  "description": "Free, open-source WHOOP/Bevel alternative — a local-first Fitbit health dashboard with recovery, sleep, strain & readiness scores via Google Health API",
-  "keywords": ["fitbit", "whoop", "bevel", "health-dashboard", "google-health-api", "recovery-score", "sleep-tracking", "hrv", "strain", "readiness", "electron", "quantified-self", "wearable", "fitbit-charge-6", "pixel-watch"],
+  "description": "Free, open-source WHOOP/Bevel alternative — a self-hosted Fitbit health dashboard with recovery, sleep, strain & readiness scores via Google Health API",
+  "keywords": ["fitbit", "whoop", "bevel", "health-dashboard", "google-health-api", "recovery-score", "sleep-tracking", "hrv", "strain", "readiness", "self-hosted", "quantified-self", "wearable", "fitbit-charge-6", "pixel-watch"],
   "main": "src/server/server.js",
   "engines": { "node": ">=22.13" },
   "scripts": {
@@ -11,8 +11,5 @@
   },
   "dependencies": {
     "google-auth-library": "^9.0.0"
-  },
-  "devDependencies": {
-    "electron": "^29.0.0"
   }
 }

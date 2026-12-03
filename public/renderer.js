@@ -1,7 +1,7 @@
 // ---------- DOM helpers ----------
 const $ = (id) => document.getElementById(id);
 
-// Surface any uncaught renderer errors to the main-process terminal.
+// Log uncaught errors to the browser console.
 window.addEventListener('error', (e) => console.error('[renderer error]', e.message));
 window.addEventListener('unhandledrejection', (e) => console.error('[renderer rejection]', e.reason && e.reason.message || e.reason));
 
@@ -918,16 +918,12 @@ const loginBtn = $('login-btn'), logoutBtn = $('logout-btn'), refreshBtn = $('re
 const daysSelect = $('days-select');
 const updatedEl = $('updated');
 
-function setConnected(connected) {
-  $('status-dot').className = 'status-dot' + (connected ? ' connected' : '');
-  $('status-text').textContent = connected ? 'Connected' : 'Not connected';
-  loginBtn.hidden = connected;
-  logoutBtn.hidden = !connected;
-  refreshBtn.disabled = !connected;
-  $('notice').hidden = connected;
-  $('dashboard').hidden = !connected;
-  updatedEl.hidden = !connected;
-}
+let status = null;        // last /api/status reply
+let painted = null;       // lastSyncAt of the data on screen; null if none
+let paintRequest = 0;     // only the newest paint may render
+let syncing = false;      // a "Refresh now" click is in flight
+let refreshFailed = null; // its error message
+let pollTimer = null;
 
 function relativeTime(iso) {
   if (!iso) return 'never';
@@ -940,17 +936,53 @@ function relativeTime(iso) {
   return `${Math.round(secs / 86400)} days ago`;
 }
 
-function setUpdating(on, lastSyncAt) {
+function setUpdating(on, text) {
   updatedEl.hidden = false;
   updatedEl.replaceChildren();
-  if (on) {
-    updatedEl.classList.add('refreshing');
-    updatedEl.appendChild(h('span', { class: 'spin' }));
-    updatedEl.appendChild(document.createTextNode('Updating…'));
-  } else {
-    updatedEl.classList.remove('refreshing');
-    updatedEl.textContent = 'Updated ' + relativeTime(lastSyncAt);
+  updatedEl.classList.toggle('refreshing', on);
+  if (on) updatedEl.appendChild(h('span', { class: 'spin' }));
+  updatedEl.appendChild(document.createTextNode(text));
+}
+
+function bannerMessages() {
+  const messages = [];
+  if (!status.hasCredentials) messages.push('Add credentials.json to the data folder');
+  if (status.needsReconnect) messages.push('Google connection expired. Reconnect.');
+  if (status.connected && !status.needsReconnect) {
+    const error = status.lastError || refreshFailed;
+    if (error) messages.push('Update failed: ' + error);
+    if (status.failed.length) messages.push('Some data could not be updated: ' + status.failed.join(', '));
   }
+  return messages;
+}
+
+// First sync still to come, or a run in progress.
+function isUpdating() {
+  if (syncing || status.running) return true;
+  return status.connected && !status.needsReconnect && !status.lastSyncAt && !status.lastError;
+}
+
+function renderStatus() {
+  const { connected, needsReconnect, lastSyncAt } = status;
+  const live = connected && !needsReconnect;
+  $('status-dot').className = 'status-dot' + (live ? ' connected' : '');
+  $('status-text').textContent = live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected';
+  loginBtn.hidden = live;
+  logoutBtn.hidden = !connected;
+  refreshBtn.disabled = !live || isUpdating();
+  refreshBtn.textContent = syncing ? 'Syncing…' : 'Refresh now';
+
+  const showData = connected && painted !== null;
+  $('dashboard').hidden = !showData;
+  $('notice').hidden = showData;
+  $('notice-text').textContent = connected
+    ? 'No data to show yet.'
+    : 'Connect your Google account to load your Fitbit health data.';
+  $('banners').replaceChildren(...bannerMessages().map((text) => h('div', { class: 'banner', text })));
+
+  if (!connected) updatedEl.hidden = true;
+  else if (isUpdating()) setUpdating(true, 'Updating…');
+  else setUpdating(false, 'Updated ' + relativeTime(lastSyncAt));
 }
 
 // Render a full insights payload (from cache or live) into the dashboard.
@@ -964,71 +996,95 @@ function renderAll(data) {
   renderSleep(d.sleep);
   renderWorkouts(d.exercise);
   renderProfile(d.profile);
-  $('raw-json').textContent = JSON.stringify(data, null, 2);
 }
 
-// Cache-first load: paint cached data instantly, then refresh live in the
-// background and repaint when fresh data arrives.
-async function loadDashboard() {
-  const days = Number(daysSelect.value);
+// Draw the stored data. Never calls Google.
+async function paint() {
+  const request = ++paintRequest;
+  const syncedAt = status?.lastSyncAt;
+  const res = await window.healthAPI.getCachedInsights({ days: Number(daysSelect.value) });
+  if (request !== paintRequest || !res.success) return;
+  if (!res.data) { painted = null; return; }
+  $('dashboard').hidden = false; // charts size themselves against a visible page
+  renderAll(res.data);
+  await renderTrends();
+  painted = syncedAt || '';
+}
 
-  // 1) Instant paint from local cache (if any).
-  const cached = await window.healthAPI.getCachedInsights({ days });
-  if (cached && cached.success && cached.data) {
-    renderAll(cached.data);
-    renderTrends();
-  }
-
-  // 2) Live refresh in the background.
-  refreshBtn.disabled = true;
-  refreshBtn.textContent = 'Syncing…';
-  setUpdating(true);
-  const res = await window.healthAPI.getInsights({ days });
-  refreshBtn.textContent = 'Refresh';
-  refreshBtn.disabled = false;
-
-  if (!res.success) {
-    // Keep cached view if we have one; only alert when there's nothing to show.
-    if (!(cached && cached.data)) { setUpdating(false, null); alert('Failed to load: ' + res.message); return; }
-    updatedEl.classList.remove('refreshing');
-    updatedEl.textContent = 'Update failed · showing cached';
+// Read the server status, repaint after a new sync, and schedule the next read.
+async function poll() {
+  clearTimeout(pollTimer);
+  const next = await window.healthAPI.status();
+  clearTimeout(pollTimer); // a concurrent poll may have scheduled one
+  if (next.success === false) {
+    setUpdating(false, 'Cannot reach the server');
+    pollTimer = setTimeout(poll, 5000);
     return;
   }
-  renderAll(res.data);
-  renderTrends();
-  setUpdating(false, res.data.sync && res.data.sync.lastSyncAt);
+  status = next;
+  if (!status.connected) painted = null;
+  else if (painted === null || painted !== (status.lastSyncAt || '')) await paint();
+  const dialog = $('connect-modal');
+  if (status.connected && !status.needsReconnect) dialog.hidden = true;
+  renderStatus();
+  pollTimer = setTimeout(poll, isUpdating() || !dialog.hidden ? 5000 : 60000);
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
-  const connected = await window.healthAPI.isLoggedIn();
-  setConnected(connected);
-  if (connected) loadDashboard();
+window.addEventListener('DOMContentLoaded', poll);
+
+refreshBtn.addEventListener('click', async () => {
+  syncing = true;
+  refreshFailed = null;
+  renderStatus();
+  const res = await window.healthAPI.getInsights({ days: Number(daysSelect.value) });
+  syncing = false;
+  if (!res.success) refreshFailed = res.message;
+  painted = null; // repaint even if the sync time is unchanged
+  await poll();
 });
 
+// ---------- connect dialog ----------
+function closeConnect() { $('connect-modal').hidden = true; }
+
 loginBtn.addEventListener('click', async () => {
-  loginBtn.disabled = true;
-  loginBtn.textContent = 'Connecting…';
-  const res = await window.healthAPI.login();
-  loginBtn.disabled = false;
-  loginBtn.textContent = 'Connect with Google';
-  if (res.success) { setConnected(true); loadDashboard(); }
-  else alert('Login failed: ' + res.message);
+  const link = $('connect-link');
+  link.removeAttribute('href');
+  $('connect-url').value = '';
+  $('connect-message').textContent = '';
+  $('connect-modal').hidden = false;
+  const res = await window.healthAPI.startAuth();
+  if (res.success) link.href = res.url;
+  else $('connect-message').textContent = res.message;
+  poll();
 });
+
+$('connect-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await window.healthAPI.completeAuth($('connect-url').value);
+  if (!res.success) { $('connect-message').textContent = res.message; return; }
+  closeConnect();
+  poll();
+});
+
+$('connect-close').addEventListener('click', closeConnect);
+$('connect-backdrop').addEventListener('click', closeConnect);
 
 logoutBtn.addEventListener('click', async () => {
   await window.healthAPI.logout();
-  setConnected(false);
+  await poll();
 });
 
-refreshBtn.addEventListener('click', loadDashboard);
-daysSelect.addEventListener('change', () => { if (!refreshBtn.disabled) loadDashboard(); });
+daysSelect.addEventListener('change', async () => {
+  await paint();
+  if (status) renderStatus();
+});
 $('trend-metric').addEventListener('change', renderTrends);
 $('trend-range').addEventListener('change', renderTrends);
 
 // Score info modal interactions
 $('modal-close').addEventListener('click', closeScoreInfo);
 $('modal-backdrop').addEventListener('click', closeScoreInfo);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeScoreInfo(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeScoreInfo(); closeConnect(); } });
 
 // ---------- theme (light / dark) ----------
 const themeToggle = $('theme-toggle');
@@ -1038,7 +1094,6 @@ function applyTheme(theme) {
   themeToggle.textContent = theme === 'light' ? '☀️' : '🌙';
   themeToggle.title = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
   try { localStorage.setItem('theme', theme); } catch { /* ignore */ }
-  if (window.healthAPI.setTheme) window.healthAPI.setTheme(theme);
 }
 
 function initTheme() {
