@@ -45,6 +45,8 @@ function request(accessToken, method, apiPath, body) {
       }
     );
     req.on('error', reject);
+    // A hung call would otherwise block every later sync.
+    req.setTimeout(60000, () => req.destroy(new Error('Google request timed out')));
     if (payload) req.write(payload);
     req.end();
   });
