@@ -91,13 +91,18 @@ function assembleFromStore(store, days) {
   };
 }
 
-// Insights from the local store. Returns null if nothing is stored.
+// Insights from the local store. Returns null if there are no daily metrics,
+// unless there is a heart rhythm notice: then `dashboard` is null.
 function getCachedInsights(store, { days = 30, now = new Date() } = {}) {
-  const payload = assembleFromStore(store, days);
-  if (!payload) return null;
+  const notice = rhythmNotice(store, now);
+  let payload = assembleFromStore(store, days);
+  if (!payload) {
+    if (!notice) return null;
+    payload = { dashboard: null, scores: cachedScores(store, days), sync: store.getSyncState() };
+  }
   payload.cached = true;
   payload.tracker = store.getSetting('tracker') ?? null;
-  payload.notice = rhythmNotice(store, now);
+  payload.notice = notice;
   return payload;
 }
 

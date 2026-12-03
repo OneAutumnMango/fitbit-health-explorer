@@ -224,21 +224,23 @@ function workoutsView(store, { limit, offset }) {
 }
 
 // An ECG as the device reported it, without the waveform.
-function ecgSummary({ id, start, avgHr, result, samplingHz, scaling, waveform }) {
+function ecgSummary({ id, start, avgHr, result, samplingHz, scaling }, samples) {
   const hz = Number(samplingHz);
   return {
     id, start, avgHr, result, samplingHz, scaling,
-    seconds: hz > 0 && waveform?.length ? round1(waveform.length / hz) : null,
+    seconds: hz > 0 && samples ? round1(samples / hz) : null,
   };
 }
 
 function heartRhythmView(store) {
-  return { ecg: store.getEcg().map(ecgSummary), irn: store.getIrn() };
+  return { ecg: store.getEcgSummaries().map((e) => ecgSummary(e, e.samples)), irn: store.getIrn() };
 }
 
 function ecgView(store, id) {
   const ecg = store.getEcgById(id);
-  return ecg && { ...ecgSummary(ecg), waveform: ecg.waveform || [] };
+  if (!ecg) return null;
+  const waveform = ecg.waveform || [];
+  return { ...ecgSummary(ecg, waveform.length), waveform };
 }
 
 // The newest item of the last NOTICE_DAYS days that Home should point out: an
@@ -246,7 +248,7 @@ function ecgView(store, id) {
 function rhythmNotice(store, now = new Date()) {
   const since = now.getTime() - NOTICE_DAYS * 86400000;
   const items = [
-    ...store.getEcg().filter((e) => e.result === 'ATRIAL_FIBRILLATION').map((e) => ({ type: 'ecg', ...e })),
+    ...store.getEcgSummaries().filter((e) => e.result === 'ATRIAL_FIBRILLATION').map((e) => ({ type: 'ecg', ...e })),
     ...store.getIrn().map((n) => ({ type: 'irn', ...n })),
   ].filter((x) => Date.parse(x.start) >= since)
     .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));

@@ -79,3 +79,40 @@ test('insights carry the tracker and a heart rhythm notice; days=all is everythi
   const trends = (await (await get('/api/trends?days=all')).json()).data;
   assert.equal(trends.metrics.length, 2);
 });
+
+test('an export that fails at once is a 500, not a file', async (t) => {
+  const { get, store } = await start(t);
+  store.getSamplePage = () => { throw new Error('disk /secret'); };
+  const r = await get('/api/export?dataset=steps&format=csv');
+  assert.equal(r.status, 500);
+  assert.equal(r.headers.get('content-disposition'), null);
+  assert.deepEqual(await r.json(), { success: false, message: 'Internal error' });
+});
+
+test('an export that fails part way cannot look complete', async (t) => {
+  const { get, store } = await start(t);
+  const rows = [];
+  for (let i = 0; i < 6000; i++) {
+    rows.push({ minute: `${new Date(Date.UTC(2026, 5, 1) + i * 60000).toISOString().slice(0, 16)}Z`, steps: i });
+  }
+  store.upsertStepMinutes(rows);
+  const page = store.getSamplePage.bind(store);
+  let calls = 0;
+  store.getSamplePage = (...args) => {
+    if (calls++) throw new Error('boom');
+    return page(...args);
+  };
+  const r = await get('/api/export?dataset=steps&format=csv');
+  assert.equal(r.status, 200);
+  await assert.rejects(r.text());
+});
+
+test('the heart rhythm notice does not depend on daily metrics', async (t) => {
+  const { get, store } = await start(t);
+  const at = new Date(Date.now() - 86400000).toISOString();
+  store.upsertIrn([{ id: 'n', start: at }]);
+  const { data } = await (await get('/api/insights')).json();
+  assert.deepEqual(data.notice, { type: 'irn', id: 'n', start: at, result: null });
+  assert.equal(data.dashboard, null);
+  assert.deepEqual(data.scores, { date: null, today: null, series: [] });
+});

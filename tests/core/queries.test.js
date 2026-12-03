@@ -188,3 +188,17 @@ test('notice: recent atrial fibrillation result or notification only', (t) => {
   store.upsertEcg([{ id: 'af', start: '2026-06-18T00:00:00Z', result: 'ATRIAL_FIBRILLATION' }]);
   assert.deepEqual(q.rhythmNotice(store, now), { type: 'ecg', id: 'af', start: '2026-06-18T00:00:00Z', result: 'ATRIAL_FIBRILLATION' });
 });
+
+test('lists and the notice do not load waveforms', (t) => {
+  const store = open(t);
+  store.upsertEcg([
+    { id: 'a', start: '2026-06-18T00:00:00Z', avgHr: 80, result: 'ATRIAL_FIBRILLATION', samplingHz: 2, scaling: 1, waveform: [1, 2, 3] },
+    { id: 'b', start: '2026-06-01T00:00:00Z', avgHr: null, result: null, samplingHz: null, scaling: null, waveform: [] },
+  ]);
+  store.getEcg = () => { throw new Error('loaded waveforms'); };
+  assert.deepEqual(q.heartRhythmView(store).ecg, [
+    { id: 'a', start: '2026-06-18T00:00:00Z', avgHr: 80, result: 'ATRIAL_FIBRILLATION', samplingHz: 2, scaling: 1, seconds: 1.5 },
+    { id: 'b', start: '2026-06-01T00:00:00Z', avgHr: null, result: null, samplingHz: null, scaling: null, seconds: null },
+  ]);
+  assert.equal(q.rhythmNotice(store, new Date('2026-06-20T00:00:00Z')).id, 'a');
+});

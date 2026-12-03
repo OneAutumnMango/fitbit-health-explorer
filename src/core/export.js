@@ -90,11 +90,17 @@ async function* exportChunks(store, { dataset, format, from, to, timeZone }) {
     pages = slices(rows);
   }
 
+  // The first page is read before anything is produced, so that a failure to
+  // read shows before the download starts.
+  const iterator = pages[Symbol.iterator]();
+  let step = iterator.next();
+
   const csv = format === 'csv';
   const line = (values) => `${values.map(csvField).join(',')}\r\n`;
   yield csv ? line(columns) : '[';
   let separator = '';
-  for (const page of pages) {
+  for (; !step.done; step = iterator.next()) {
+    const page = step.value;
     if (csv) yield page.map((row) => line(columns.map((c) => row[c]))).join('');
     else {
       yield separator + page.map((row) => JSON.stringify(row)).join(',');

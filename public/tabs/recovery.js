@@ -73,7 +73,7 @@
   UI.registerTab('recovery', {
     load: (api, { days }) => UI.ok(api.getCachedInsights({ days })),
     render(root, data, ctx) {
-      if (!data) {
+      if (!data?.dashboard) {
         root.append(UI.emptyState('No recovery data yet',
           'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
           { big: true, icon: '♡' }));

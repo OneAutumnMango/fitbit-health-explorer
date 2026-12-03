@@ -77,3 +77,20 @@ test('records: columns, date filters and nested values', async (t) => {
   store.upsertEcg([{ id: 'e', start: '2026-06-01T00:00:00Z', waveform: [1, -2] }]);
   assert.deepEqual(JSON.parse((await collect(store, { dataset: 'ecg', format: 'json' })).join(''))[0].waveform, [1, -2]);
 });
+
+test('paging from a date reads each page from one lower bound', async (t) => {
+  const store = open(t);
+  const rows = [];
+  for (let i = 0; i < 13000; i++) {
+    rows.push({ minute: `${new Date(Date.UTC(2026, 5, 1) + i * 60000).toISOString().slice(0, 16)}Z`, steps: i });
+  }
+  store.upsertStepMinutes(rows);
+  const queries = [];
+  const prepare = store.db.prepare.bind(store.db);
+  store.db.prepare = (sql) => { queries.push(sql); return prepare(sql); };
+  const out = JSON.parse((await collect(store, { dataset: 'steps', format: 'json', from: '2026-06-02' })).join(''));
+  assert.deepEqual(out, rows.slice(1440));
+  assert.equal(queries.length, 3);
+  // Two lower bounds make SQLite scan again from the first one on every page.
+  for (const sql of queries) assert.equal(sql.match(/minute >=? \?/g).length, 1, sql);
+});

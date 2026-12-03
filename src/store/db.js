@@ -221,9 +221,10 @@ class DataStore {
   getSamplePage(kind, { from, to, after = '', limit }) {
     const { table, key } = SAMPLES[kind];
     const unitMs = kind === 'spo2' ? 1000 : 60000;
+    // One lower bound only: with two, SQLite may scan from the first on every page.
     return this.db.prepare(
-      `SELECT * FROM ${table} WHERE ${key} >= ? AND ${key} < ? AND ${key} > ? ORDER BY ${key} LIMIT ?`
-    ).all(bound(from, unitMs), bound(to, unitMs), after, limit).map((row) => ({ ...row }));
+      `SELECT * FROM ${table} WHERE ${key} ${after ? '>' : '>='} ? AND ${key} < ? ORDER BY ${key} LIMIT ?`
+    ).all(after || bound(from, unitMs), bound(to, unitMs), limit).map((row) => ({ ...row }));
   }
 
   // First and last date of 'daily', 'scores' or 'sleep_sessions' (nulls if empty).
@@ -276,6 +277,14 @@ class DataStore {
   upsertEcg(rows) { this._upsertEvents('ecg', rows); }
   getEcg() { return this._events('ecg'); }
   getEcgById(id) { return this._get('ecg', 'id', id); }
+  // Newest first, with the number of waveform samples in place of the waveform,
+  // which SQLite drops before it reaches JavaScript.
+  getEcgSummaries() {
+    return this.db.prepare(
+      `SELECT json_remove(json, '$.waveform') AS json, json_array_length(json, '$.waveform') AS samples
+       FROM ecg ORDER BY start DESC, id DESC`
+    ).all().map((row) => ({ ...JSON.parse(row.json), samples: row.samples || 0 }));
+  }
   upsertIrn(rows) { this._upsertEvents('irn', rows); }
   getIrn() { return this._events('irn'); }
 

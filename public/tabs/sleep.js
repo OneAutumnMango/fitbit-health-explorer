@@ -220,7 +220,7 @@
         UI.ok(api.getSleep({ days })), UI.ok(api.getCachedInsights({ days })),
       ]);
       // The stage-by-time segments come with the dashboard.
-      return { sleep, latest: insights?.dashboard.sleep.latest };
+      return { sleep, latest: insights?.dashboard?.sleep.latest };
     },
     render(root, { sleep, latest }, ctx) {
       const { nights, averages, regularity, spo2Night, skinTemp } = sleep;

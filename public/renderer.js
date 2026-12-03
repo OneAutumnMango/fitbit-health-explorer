@@ -216,7 +216,7 @@
   async function latestScores() {
     const res = await api.getCachedInsights({ days: 1 });
     const data = res.success ? res.data : null;
-    const age = Number(data?.dashboard.profile.age);
+    const age = Number(data?.dashboard?.profile.age);
     return { detail: data?.scores.today?.detail || {}, age: Number.isFinite(age) && age > 0 ? age : null };
   }
 

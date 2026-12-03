@@ -126,7 +126,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
   const data = (value) => ({ success: true, data: value });
   const view = (query) => ({ days: parseDays(query.get('days')), timeZone: timeZone() });
 
-  async function exportData(res, query) {
+  async function exportData(req, res, query) {
     const dataset = query.get('dataset');
     const format = query.get('format');
     if (!DATASETS.includes(dataset)) throw httpError(400, 'Unknown dataset');
@@ -134,15 +134,22 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     const [from, to] = ['from', 'to'].map((key) => (query.get(key) ? parseDate(query.get(key), key) : null));
     if (from && to && from > to) throw httpError(400, 'from is after to');
     const name = [`fitbit-${dataset}`, from, to].filter(Boolean).join('_');
+    const chunks = exportChunks(store, { dataset, format, from, to, timeZone: timeZone() });
+    // Before the headers, so that an early failure is an ordinary error response.
+    const first = await chunks.next();
     res.writeHead(200, {
       ...baseHeaders(FORMATS[format]),
       'Content-Disposition': `attachment; filename="${name}.${format}"`,
     });
-    const chunks = exportChunks(store, { dataset, format, from, to, timeZone: timeZone() });
+    const all = async function* () {
+      yield first.value;
+      yield* chunks;
+    };
     try {
-      await pipeline(Readable.from(chunks), res);
+      await pipeline(Readable.from(all()), res);
     } catch (e) {
-      // pipeline has destroyed the response, so a partial file is not taken as complete.
+      // Cut the connection, so that a partial file is not taken as complete.
+      req.socket.destroy();
       if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[server] export ${dataset}: ${e.message}`);
     }
   }
@@ -226,7 +233,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
 
     if (req.method === 'GET') {
       if (pathname === config.callbackPath) return callback(res, query);
-      if (pathname === '/api/export') return exportData(res, query);
+      if (pathname === '/api/export') return exportData(req, res, query);
       if (Object.hasOwn(gets, pathname)) return json(res, 200, gets[pathname](query));
       const file = STATIC_FILES.get(pathname);
       if (file) {
