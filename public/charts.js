@@ -11,8 +11,9 @@
   function fmtDateYear(iso) {
     return iso ? asDate(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
   }
-  function fmtClock(iso) {
-    return iso == null ? '—' : new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  function fmtClock(iso, timeZone) {
+    return iso == null ? '—'
+      : new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone });
   }
   function fmtDuration(min) {
     if (min == null) return '—';
@@ -160,6 +161,97 @@
     };
   }
 
+  // ---------- tab data ----------
+  // The device's waveform samples in mV, or null without a scaling factor.
+  function millivolts(waveform, scaling) {
+    const factor = Number(scaling);
+    return factor > 0 ? waveform.map((v) => v / factor) : null;
+  }
+
+  // Step samples summed per hour from `start` to `end` (a day has 23 to 25).
+  function hourBins(samples, start, end) {
+    const from = Date.parse(start);
+    const bins = Array.from({ length: Math.ceil((Date.parse(end) - from) / 3600000) },
+      (_, i) => ({ at: from + i * 3600000, steps: null }));
+    for (const { minute, steps } of samples) {
+      const bin = bins[Math.floor((Date.parse(minute) - from) / 3600000)];
+      if (bin) bin.steps = (bin.steps || 0) + steps;
+    }
+    return bins;
+  }
+
+  // The sum of the active minutes of every activity level, or null.
+  const activeMinutes = (levels) => (levels ? Object.values(levels).reduce((a, b) => a + b, 0) : null);
+
+  const shiftDate = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+
+  // ---------- score inputs ----------
+  const shownValue = (v, unit = '') => (v == null ? '—' : `${v}${unit}`);
+  const percent = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
+
+  // The settings an Info entry uses, as [label, value] rows.
+  function settingRows(key, settings, age) {
+    const set = (v, unit = '') => (v == null ? 'Not set' : `${v}${unit}`);
+    const sex = ['Sex', set(settings.sex)];
+    if (key === 'sleep') return [['Sleep need', fmtDuration(settings.sleepNeedBaseMinutes)]];
+    if (key === 'load') {
+      const maxHr = settings.maxHeartRate != null ? `${settings.maxHeartRate} bpm, your setting`
+        : age > 0 ? `${Math.round(208 - 0.7 * age)} bpm, from age` : 'Not set, and no age in the profile';
+      return [sex, ['Max heart rate', maxHr]];
+    }
+    if (key === 'fitnessAge') {
+      const answers = [settings.paFrequency, settings.paDuration, settings.paIntensity];
+      return [sex, ['Waist', set(settings.waistCm, ' cm')], ['Activity answers', answers.some((a) => a == null)
+        ? 'Not complete' : `${answers.join(' × ')} = ${answers.reduce((a, b) => a * b)}`]];
+    }
+    return [];
+  }
+
+  // The inputs of a score's latest day, as [label, value] rows.
+  function inputRows(key, d) {
+    if (!d) return [];
+    const rows = [];
+    const add = (label, value) => rows.push([label, value]);
+    if (d.reason) add('Status', d.reason);
+    if (d.missing?.length) add('Status', missingText(d.missing));
+
+    if (key === 'hrvStatus') {
+      add('7-day mean', shownValue(d.mean7Ms, ' ms'));
+      add('Normal range', d.lowMs == null ? '—' : `${d.lowMs}–${d.highMs} ms`);
+      add('Readings', `${d.readings} this week, ${d.baselineReadings} in the baseline`);
+    } else if (key === 'recovery') {
+      const names = { hrv: 'HRV (ln)', restingHr: 'Resting HR', sleep: 'Sleep', respiratoryRate: 'Respiratory rate' };
+      for (const c of d.components || []) {
+        add(names[c.key] || c.key, `${c.z >= 0 ? '+' : ''}${c.z} SD · weight ${c.weight}`);
+      }
+    } else if (key === 'sleep') {
+      add('Asleep', `${fmtDuration(d.asleepMin)} of ${fmtDuration(d.needMin)} need`);
+      add('In bed', fmtDuration(d.inBedMin));
+      add('Duration part', percent(d.components?.duration));
+      add('Efficiency part', percent(d.components?.efficiency));
+      add('Regularity part', percent(d.components?.regularity));
+    } else if (key === 'sri') {
+      add('Index', shownValue(d.value));
+      add('Days with data', `${d.daysWithData} of 7`);
+    } else if (key === 'load') {
+      add('Load', shownValue(d.value, ' of 21'));
+      add('TRIMP', shownValue(d.trimp));
+      add('Minutes of heart rate', String(d.minutes));
+      add('Sex', shownValue(d.sex));
+      add('Resting HR', d.restingHr == null ? '—' : `${d.restingHr} bpm (${fmtDate(d.restingHrDate)})`);
+      add('Max HR', d.maxHr == null ? '—' : `${d.maxHr} bpm (${d.maxHrSource === 'age' ? 'from age' : 'your setting'})`);
+    } else if (key === 'fitnessAge') {
+      add('Fitness age', d.value == null ? '—' : `${d.value} (range ${d.range.low}–${d.range.high})`);
+      add('Estimated VO₂peak', shownValue(d.vo2, ' mL/kg/min'));
+      add('Age', shownValue(d.age));
+      add('Sex', shownValue(d.sex));
+      add('Waist', shownValue(d.waistCm, ' cm'));
+      add('Activity index', shownValue(d.pa));
+      add('Resting HR (7-day median)', d.restingHr == null ? '—' : `${d.restingHr} bpm from ${d.restingHrDays} days`);
+    }
+    return rows;
+  }
+
   // ---------- header texts ----------
   function backfillText(b) {
     if (!b || b.done) return null;
@@ -195,11 +287,14 @@
   const known = new Set(TABS.map((t) => t.id));
   const registry = new Map();
 
-  const tabFromHash = (hash) => (known.has(String(hash).slice(1)) ? String(hash).slice(1) : 'home');
+  // '#tab' or '#tab/section'.
+  const hashParts = (hash) => String(hash).slice(1).split('/');
+  const tabFromHash = (hash) => (known.has(hashParts(hash)[0]) ? hashParts(hash)[0] : 'home');
+  const sectionFromHash = (hash) => (known.has(hashParts(hash)[0]) && hashParts(hash)[1]) || null;
 
   // A tab file calls this once: { load?(api, {days}) -> data,
   // render(root, data, ctx), offline? (usable without a connection) }.
-  // ctx = { days, api, openInfo(key), openSettings() }.
+  // ctx = { days, api, openInfo(key), openSettings(), redraw() }.
   function registerTab(id, definition) {
     if (!known.has(id)) throw new Error(`Unknown tab: ${id}`);
     registry.set(id, definition);
@@ -385,24 +480,36 @@
   // series: [{name, values, cls, dash, dots (dots only), pointsOnly}]
   // band: {name, low: [], high: []}
   // reference: {name, value}, a horizontal line. maxGap (ms, time charts) breaks lines.
-  function lineChart({ title, unit = '', x, series, band, reference, time = false, maxGap, height = 220 }) {
+  // domain: [first, last] instants of a time axis. A series with `connect` is
+  // drawn across missing values.
+  function lineChart({ title, unit = '', x, series, band, reference, time = false, maxGap, domain, timeZone, height = 220 }) {
     const all = [...series.flatMap((s) => s.values), ...(band ? [...band.low, ...band.high] : [])]
       .filter(Number.isFinite);
     if (!all.length) return emptyState('No data yet', `${title}: nothing to chart in this range.`);
     if (Number.isFinite(reference?.value)) all.push(reference.value);
     const ticks = niceTicks(Math.min(...all), Math.max(...all), 4);
-    const xText = time ? fmtClock : fmtDate;
-    const format = time ? (t) => fmtClock(t) : (t) => t;
+    const clock = (t) => fmtClock(t, timeZone);
+    const xText = time ? clock : fmtDate;
+    const format = time ? clock : (t) => t;
+    const [start, end] = domain || [x[0], x.at(-1)];
 
     const draw = (width) => {
       const at = (i, plotW) => {
+        if (time && domain) return ((x[i] - start) / (end - start || 1)) * plotW;
         if (x.length === 1) return plotW / 2;
-        return time ? ((x[i] - x[0]) / (x.at(-1) - x[0] || 1)) * plotW : (i / (x.length - 1)) * plotW;
+        return time ? ((x[i] - start) / (end - start || 1)) * plotW : (i / (x.length - 1)) * plotW;
       };
       const f = frame(width, {
         height, ticks, xTitle: time ? 'Time' : 'Date', label: summaryOf(title, unit, series),
         xLabels: (plotW) => {
-          const picked = labelIndexes(x.length, width < 420 ? 3 : 5);
+          const count = width < 420 ? 3 : 5;
+          if (domain) {
+            // Evenly spread over the whole span, wherever the samples are.
+            return Array.from({ length: count }, (_, n) => ({
+              at: (n / (count - 1)) * plotW, text: xText(start + ((end - start) * n) / (count - 1)), anchor: anchorFor(n, count),
+            }));
+          }
+          const picked = labelIndexes(x.length, count);
           return picked.map((i, n) => ({ at: at(i, plotW), text: xText(x[i]), anchor: anchorFor(n, picked.length) }));
         },
       });
@@ -422,8 +529,9 @@
         }, [svg('title', { text: `${reference.name}: ${fmtNum(reference.value)} ${unit}` })]));
       }
       for (const s of series) {
-        const grouped = runs(s.values, time ? x : null, maxGap);
-        const dense = x.length > 60;
+        const known = s.values.map((v, i) => (Number.isFinite(v) ? i : null)).filter((i) => i != null);
+        const grouped = s.connect ? [known].filter((run) => run.length) : runs(s.values, time ? x : null, maxGap);
+        const dense = (s.connect ? known.length : x.length) > 60;
         for (const run of grouped) {
           if (!s.pointsOnly && run.length > 1) {
             f.root.append(svg('path', {
@@ -452,7 +560,7 @@
       items.push({ name: `${reference.name} ${fmtNum(reference.value)}`, kind: 'reference' });
     }
     const rows = () => x.map((value, i) => [
-      time ? fmtClock(value) : fmtDateYear(value),
+      time ? clock(value) : fmtDateYear(value),
       ...series.map((s) => fmtNum(s.values[i])),
       ...(band ? [Number.isFinite(band.low[i]) ? `${fmtNum(band.low[i])}–${fmtNum(band.high[i])}` : '—'] : []),
     ]).filter((row) => row.slice(1).some((cell) => cell !== '—')).reverse();
@@ -466,7 +574,10 @@
   // mark on the baseline; a date without data has nothing. Too many dates for
   // the width are averaged in groups.
   // series: [{name, values, cls, pattern}]
-  function barChart({ title, unit = '', x, series, height = 220, valueFormat = fmtNum }) {
+  // x is dates unless `xAxis` {title, label(value), row(value)} says otherwise;
+  // then no groups are averaged.
+  function barChart({ title, unit = '', x, series, height = 220, valueFormat = fmtNum, xAxis }) {
+    const axis = xAxis || { title: 'Date', label: fmtDate, row: fmtDateYear };
     const hasValue = (columns, i) => columns.some((v) => Number.isFinite(v[i]));
     const daily = series.map((s) => s.values);
     const present = x.map((_, i) => hasValue(daily, i));
@@ -475,16 +586,16 @@
     const note = h('p', { class: 'chart-unit', hidden: true });
 
     const draw = (width) => {
-      const bins = binBars(x, daily, Math.floor((width - 56) / 3));
+      const bins = binBars(x, daily, xAxis ? x.length : Math.floor((width - 56) / 3));
       note.hidden = bins.size === 1;
       note.textContent = `Each bar is the daily average of ${bins.size} days.`;
       const ticks = niceTicks(0, Math.max(...bins.x.map((_, i) => totalAt(bins.values, i))) || 1, 4);
       const f = frame(width, {
-        height, ticks, xTitle: 'Date', label: summaryOf(title, unit, series),
+        height, ticks, xTitle: axis.title, label: summaryOf(title, unit, series),
         xLabels: (plotW) => {
           const slot = plotW / bins.x.length;
           const picked = labelIndexes(bins.x.length, width < 420 ? 3 : 5);
-          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: fmtDate(bins.x[i]), anchor: anchorFor(n, picked.length) }));
+          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: axis.label(bins.x[i]), anchor: anchorFor(n, picked.length) }));
         },
       });
       const slot = f.plotW / bins.x.length;
@@ -494,7 +605,7 @@
         const left = f.left + i * slot + (slot - barW) / 2;
         let base = 0;
         const group = svg('g', {}, [svg('title', {
-          text: `${bins.size > 1 ? `${bins.size} days from ` : ''}${fmtDate(date)}: ${series.map((s, n) => `${s.name} ${valueFormat(bins.values[n][i])}`).join(', ')}`,
+          text: `${bins.size > 1 ? `${bins.size} days from ` : ''}${axis.label(date)}: ${series.map((s, n) => `${s.name} ${valueFormat(bins.values[n][i])}`).join(', ')}`,
         })]);
         series.forEach((s, n) => {
           const v = bins.values[n][i];
@@ -515,9 +626,9 @@
     if (x.some((_, i) => present[i] && !totalAt(daily, i))) items.push({ name: 'Zero (a gap means no data)', kind: 'zero' });
     return figure({
       title, unit, items, plot: h('div', {}, [responsive(draw), note]),
-      headers: ['Date', ...series.map((s) => s.name)],
-      rows: () => x.map((date, i) => [fmtDateYear(date), ...series.map((s) => valueFormat(s.values[i]))])
-        .filter((_, i) => present[i]).reverse(),
+      headers: [axis.title, ...series.map((s) => s.name)],
+      rows: () => x.map((date, i) => [axis.row(date), ...series.map((s) => valueFormat(s.values[i]))])
+        .filter((_, i) => present[i])[xAxis ? 'slice' : 'reverse'](),
     });
   }
 
@@ -639,7 +750,8 @@
     fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, titleCase, relativeTime,
     niceTicks, tickLabels, binBars, backfillMark, latestOnly, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
     backfillText, trackerText, noticeText,
-    TABS, tabFromHash, registerTab, getTab, ok,
+    TABS, tabFromHash, sectionFromHash, registerTab, getTab, ok,
+    millivolts, hourBins, activeMinutes, shiftDate, settingRows, inputRows,
     h, svg, section, card, emptyState, emptyCard, stat, stats, table, dataTable,
     responsive, legend, lineChart, barChart, sparkline,
     HRV_STATES, missingText, needsSettings, infoButton, gaugeCard, hrvCard,

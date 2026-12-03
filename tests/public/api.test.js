@@ -53,3 +53,17 @@ test('tab reads are plain GETs', async () => {
   assert.deepEqual(calls.map((c) => [c.method || 'GET', c.url]),
     [['GET', '/api/sleep?days=all'], ['GET', '/api/training?days=7'], ['GET', '/api/workouts?limit=10&offset=20']]);
 });
+test('the reads of the later tabs, and the export address', async () => {
+  const { calls, api } = fake();
+  await api.getHeatmap({ days: 'all' });
+  await api.getBody({ days: 7 });
+  await api.getDay({ date: '2026-06-01' });
+  await api.getHeartRhythm();
+  await api.getEcg({ id: 'users/me/a b' });
+  assert.deepEqual(calls.map((c) => c.url), ['/api/heatmap?days=all', '/api/body?days=7',
+    '/api/day?date=2026-06-01', '/api/heart-rhythm', '/api/heart-rhythm/ecg?id=users%2Fme%2Fa%20b']);
+  assert.equal(api.exportUrl({ dataset: 'heart-rate', format: 'csv', from: '', to: '' }),
+    '/api/export?dataset=heart-rate&format=csv');
+  assert.equal(api.exportUrl({ dataset: 'daily', format: 'json', from: '2026-01-01', to: '2026-02-01' }),
+    '/api/export?dataset=daily&format=json&from=2026-01-01&to=2026-02-01');
+});

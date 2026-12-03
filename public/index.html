@@ -29,7 +29,7 @@
           <option value="365">Last 365 days</option>
           <option value="all">All</option>
         </select>
-        <button class="btn-ghost" type="button" id="export-btn" disabled title="The export dialog is not built yet">Export</button>
+        <button class="btn-ghost" type="button" id="export-btn">Export</button>
         <button class="btn-ghost" type="button" id="settings-btn">Settings</button>
         <button class="btn-ghost icon-btn" type="button" id="theme-toggle" aria-label="Toggle light / dark">🌙</button>
         <button class="btn-primary" type="button" id="login-btn">Connect with Google</button>
@@ -116,6 +116,45 @@
     </div>
   </div>
 
+  <div id="export-modal" class="modal" hidden>
+    <div class="modal-backdrop" id="export-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-title">
+      <button class="modal-close" id="export-close" aria-label="Close">✕</button>
+      <h2 id="export-title">Export</h2>
+      <p>Downloads the data stored on this server. Leave a date empty for no limit.</p>
+      <form id="export-form" class="settings-form">
+        <label>Dataset
+          <select id="export-dataset">
+            <option value="daily">Daily metrics</option>
+            <option value="scores">Scores</option>
+            <option value="sleep">Sleep sessions</option>
+            <option value="workouts">Workouts</option>
+            <option value="heart-rate">Heart rate by minute</option>
+            <option value="steps">Steps by minute</option>
+            <option value="spo2">SpO₂ readings</option>
+            <option value="body">Weight and height</option>
+            <option value="ecg">ECG recordings</option>
+            <option value="irn">Irregular rhythm notifications</option>
+          </select>
+        </label>
+        <label>Format
+          <select id="export-format">
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+          </select>
+        </label>
+        <label>From (optional)
+          <input id="export-from" type="date" min="1970-01-01" max="2999-12-31" />
+        </label>
+        <label>To (optional)
+          <input id="export-to" type="date" min="1970-01-01" max="2999-12-31" />
+        </label>
+        <button class="btn-primary" type="submit">Download</button>
+      </form>
+      <p id="export-message" class="err" role="alert"></p>
+    </div>
+  </div>
+
   <div id="connect-modal" class="modal" hidden>
     <div class="modal-backdrop" id="connect-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="connect-title">
@@ -136,8 +175,13 @@
   <script src="charts.js"></script>
   <script src="tabs/home.js"></script>
   <script src="tabs/sleep.js"></script>
+  <script src="tabs/rhythm.js"></script>
   <script src="tabs/recovery.js"></script>
   <script src="tabs/training.js"></script>
+  <script src="tabs/activity.js"></script>
+  <script src="tabs/day.js"></script>
+  <script src="tabs/body.js"></script>
+  <script src="tabs/info.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -43,7 +43,7 @@ const STATIC_FILES = new Map([
   ['/api.js', ['api.js', 'text/javascript']],
   ['/info-content.js', ['info-content.js', 'text/javascript']],
   ['/charts.js', ['charts.js', 'text/javascript']],
-  ...['home', 'sleep', 'recovery', 'training'].map((tab) => (
+  ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'].map((tab) => (
     [`/tabs/${tab}.js`, [`tabs/${tab}.js`, 'text/javascript']])),
 ]);
 

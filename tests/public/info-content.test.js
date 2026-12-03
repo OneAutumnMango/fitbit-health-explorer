@@ -53,3 +53,8 @@ test('sleep duration cites Watson, not the wrong paper', () => {
   assert.ok(refs.some((r) => r.url.includes('PMC4434546')));
   assert.ok(!JSON.stringify(content).includes('PMC8494094'));
 });
+
+test('load covers its trends, and heart rhythm data has a note', () => {
+  assert.match(content.stats.load.how.join(' '), /7-day and 28-day/);
+  assert.match(content.heartRhythm.join(' '), /not a diagnosis/i);
+});

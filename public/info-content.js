@@ -87,6 +87,7 @@
         'Resting HR is that day\'s value, otherwise the latest within the previous 30 days (app estimate).',
         'Max HR is your setting, otherwise 208 − 0.7 × age [11].',
         'The 0-21 gauge is 21 × (1 − e^(−TRIMP ÷ 100)) (app estimate).',
+        'The 7-day and 28-day load lines are exponentially weighted averages: each day counts 2 ÷ (N + 1) of the value and the earlier average the rest, for N = 7 and 28. Days without load are left out.',
       ],
       inputs: 'The day\'s heart rate per minute, sex, resting heart rate and max heart rate.',
       limits: [
@@ -182,7 +183,15 @@
     { n: 22, url: 'https://fitnessage.miahealth.no/en', note: 'NTNU CERG-linked fitness calculator.' },
   ];
 
-  const content = { stats, references };
+  // Heart rhythm data is not a score, so it has no label or references.
+  const heartRhythm = [
+    'ECG results, average heart rate, waveforms and irregular rhythm notifications are shown as your device and Google report them.',
+    'This is not a diagnosis. The app does not analyse the waveform or add its own interpretation. Talk to a doctor if you are concerned.',
+    'The waveform is drawn in mV: each sample divided by the scaling factor the device reports.',
+    'Home points out an atrial fibrillation result or an irregular rhythm notification from the last 14 days.',
+  ];
+
+  const content = { stats, references, heartRhythm };
   if (typeof module !== 'undefined') module.exports = content;
   else window.INFO_CONTENT = content;
 }());

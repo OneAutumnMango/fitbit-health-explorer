@@ -59,10 +59,10 @@
     return card;
   }
 
-  function metricChart(title, series, unit, cls, emptyText) {
+  function metricChart(title, series, unit, cls, emptyText, extra) {
     if (!series?.length) return UI.emptyCard(title, emptyText);
     const points = UI.calendarSeries(series, (r) => r.value);
-    const card = UI.card(title, { sub: `Latest ${UI.fmtNum(series[0].value)} ${unit} on ${UI.fmtDate(series[0].date)}` });
+    const card = UI.card(title, { extra, sub: `Latest ${UI.fmtNum(series[0].value)} ${unit} on ${UI.fmtDate(series[0].date)}` });
     card.append(UI.lineChart({
       title, unit, x: points.map((p) => p.date),
       series: [{ name: title, values: points.map((p) => p.value), cls }],
@@ -91,7 +91,8 @@
         hrvTrend(recovery.hrv.series, scores.series, ctx),
         breakdown(scores.today, ctx),
         scoreCard,
-        metricChart('Resting heart rate', recovery.restingHeartRate.series, 'bpm', 'c-hr', 'No resting heart rate in this range.'),
+        metricChart('Resting heart rate', recovery.restingHeartRate.series, 'bpm', 'c-hr', 'No resting heart rate in this range.',
+          UI.infoButton('Resting heart rate', 'restingHr', ctx.openInfo)),
         metricChart('Respiratory rate', recovery.respiratoryRate.series, 'breaths/min', 'c-sleep', 'Measured during sleep. None in this range.'),
         metricChart('SpO₂', recovery.spo2.series, '%', 'c-accent', 'Measured during sleep. None in this range.'),
       ]));

@@ -28,6 +28,14 @@
       getSleep: ({ days: n }) => call('/api/sleep' + days(n)),
       getTraining: ({ days: n }) => call('/api/training' + days(n)),
       getWorkouts: ({ limit, offset }) => call(`/api/workouts?limit=${limit}&offset=${offset}`),
+      getHeatmap: ({ days: n }) => call('/api/heatmap' + days(n)),
+      getBody: ({ days: n }) => call('/api/body' + days(n)),
+      getDay: ({ date }) => call(`/api/day?date=${encodeURIComponent(date)}`),
+      getHeartRhythm: () => call('/api/heart-rhythm'),
+      getEcg: ({ id }) => call(`/api/heart-rhythm/ecg?id=${encodeURIComponent(id)}`),
+      // The browser downloads this address itself.
+      exportUrl: (options) => '/api/export?' + new URLSearchParams(
+        Object.entries(options).filter(([, value]) => value)).toString(),
       startAuth: () => call('/api/auth/start'),
       completeAuth: (url) => post('/api/auth/complete', { url }),
       logout: () => post('/api/auth/disconnect'),

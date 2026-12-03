@@ -15,6 +15,7 @@
 
   let status = null;        // last /api/status reply
   let tab = UI.tabFromHash(location.hash);
+  let jump = UI.sectionFromHash(location.hash); // a section to scroll to once drawn
   let shown = null;         // what is on screen (tab, range, data version); null forces a redraw
   let viewRequest = 0;      // only the newest load may render
   let syncing = false;      // a "Refresh now" click is in flight
@@ -33,7 +34,22 @@
     }
   }
 
-  const context = () => ({ days: daysSelect.value, api, openInfo, openSettings });
+  const context = () => ({ days: daysSelect.value, api, openInfo, openSettings, redraw });
+
+  // Draw the current tab again, after its own state changed.
+  function redraw() {
+    shown = null;
+    return showView();
+  }
+
+  // Scroll to the section the address names, once it is there.
+  function jumpToSection() {
+    const target = jump && $(`${tab}-${jump}`);
+    if (!target) return;
+    jump = null;
+    target.scrollIntoView();
+    target.focus({ preventScroll: true });
+  }
   const title = () => h('h2', { class: 'page-title', text: UI.TABS.find((t) => t.id === tab).label });
 
   // The data version: a new sync, or backfill that matters to the range shown.
@@ -74,7 +90,7 @@
     $('notice').hidden = !status || visible;
     if (!visible) { shown = null; viewRequest++; return; }
     const key = viewKey();
-    if (key === shown) return;
+    if (key === shown) { jumpToSection(); return; }
     shown = key;
     const request = ++viewRequest;
 
@@ -82,10 +98,6 @@
       view.dataset.tab = tab;
       view.dataset.drawn = '';
       view.replaceChildren(title(), h('p', { class: 'loading', role: 'status', text: 'Loading…' }));
-    }
-    if (!definition) {
-      view.replaceChildren(title(), UI.emptyState('Not built yet', 'This section arrives in a later update.', { big: true, icon: '🚧' }));
-      return;
     }
     const range = `${tab}|${daysSelect.value}`;
     try {
@@ -100,6 +112,7 @@
       view.replaceChildren(title(), root);
       view.dataset.drawn = range;
       if (before) restore(before);
+      jumpToSection();
     } catch (e) {
       if (request !== viewRequest) return;
       shown = null; // try again at the next poll
@@ -113,9 +126,18 @@
   window.addEventListener('hashchange', () => {
     if (location.hash === '#main') return; // the skip link
     tab = UI.tabFromHash(location.hash);
+    jump = UI.sectionFromHash(location.hash);
     markTab();
-    window.scrollTo(0, 0);
+    if (!jump) window.scrollTo(0, 0);
     showView();
+  });
+
+  // A link to the section already in the address changes nothing by itself.
+  document.addEventListener('click', (e) => {
+    const href = e.target.closest?.('a')?.getAttribute('href');
+    if (!href || href !== location.hash) return;
+    jump = UI.sectionFromHash(href);
+    jumpToSection();
   });
 
   // ---------- header and polling ----------
@@ -235,6 +257,7 @@
     ['info-modal', 'modal-close', 'modal-backdrop'],
     ['settings-modal', 'settings-close', 'settings-backdrop'],
     ['connect-modal', 'connect-close', 'connect-backdrop'],
+    ['export-modal', 'export-close', 'export-backdrop'],
   ].map(([id, ...closers]) => {
     for (const closer of closers) $(closer).addEventListener('click', () => closeDialog($(id)));
     return $(id);
@@ -263,93 +286,42 @@
   }
 
   // ---------- score explanations ----------
-  const shownValue = (v, unit = '') => (v == null ? '—' : `${v}${unit}`);
-  const percent = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
-
-  // Rows [label, value] of the latest inputs for an entry.
-  function inputRows(key, d) {
-    if (!d) return [];
-    const rows = [];
-    const add = (label, value) => rows.push([label, value]);
-    const { fmtDuration, fmtDate } = UI;
-    if (d.reason) add('Status', d.reason);
-    if (d.missing?.length) add('Status', UI.missingText(d.missing));
-
-    if (key === 'hrvStatus') {
-      add('7-day mean', shownValue(d.mean7Ms, ' ms'));
-      add('Normal range', d.lowMs == null ? '—' : `${d.lowMs}–${d.highMs} ms`);
-      add('Readings', `${d.readings} this week, ${d.baselineReadings} in the baseline`);
-    } else if (key === 'recovery') {
-      const names = { hrv: 'HRV (ln)', restingHr: 'Resting HR', sleep: 'Sleep', respiratoryRate: 'Respiratory rate' };
-      for (const c of d.components || []) {
-        add(names[c.key] || c.key, `${c.z >= 0 ? '+' : ''}${c.z} SD · weight ${c.weight}`);
-      }
-    } else if (key === 'sleep') {
-      add('Asleep', `${fmtDuration(d.asleepMin)} of ${fmtDuration(d.needMin)} need`);
-      add('In bed', fmtDuration(d.inBedMin));
-      add('Duration part', percent(d.components?.duration));
-      add('Efficiency part', percent(d.components?.efficiency));
-      add('Regularity part', percent(d.components?.regularity));
-    } else if (key === 'sri') {
-      add('Index', shownValue(d.value));
-      add('Days with data', `${d.daysWithData} of 7`);
-    } else if (key === 'load') {
-      add('Load', shownValue(d.value, ' of 21'));
-      add('TRIMP', shownValue(d.trimp));
-      add('Minutes of heart rate', String(d.minutes));
-      add('Sex', shownValue(d.sex));
-      add('Resting HR', d.restingHr == null ? '—' : `${d.restingHr} bpm (${fmtDate(d.restingHrDate)})`);
-      add('Max HR', d.maxHr == null ? '—' : `${d.maxHr} bpm (${d.maxHrSource === 'age' ? 'from age' : 'your setting'})`);
-    } else if (key === 'fitnessAge') {
-      add('Fitness age', d.value == null ? '—' : `${d.value} (range ${d.range.low}–${d.range.high})`);
-      add('Estimated VO₂peak', shownValue(d.vo2, ' mL/kg/min'));
-      add('Age', shownValue(d.age));
-      add('Sex', shownValue(d.sex));
-      add('Waist', shownValue(d.waistCm, ' cm'));
-      add('Activity index', shownValue(d.pa));
-      add('Resting HR (7-day median)', d.restingHr == null ? '—' : `${d.restingHr} bpm from ${d.restingHrDays} days`);
-    }
-    return rows;
-  }
-
-  const listOf = (lines) => h('ul', { class: 'info-list' }, lines.map((line) => h('li', { text: line })));
-
-  function referenceList(numbers) {
-    const wanted = window.INFO_CONTENT.references.filter((r) => numbers.includes(r.n));
-    return h('ul', { class: 'info-list references' }, wanted.map((r) => {
-      const text = [r.authors, r.title, r.journal, r.year].filter(Boolean).join('. ');
-      return h('li', { text: `[${r.n}] ${text}${text ? '. ' : ''}${r.note ? r.note + ' ' : ''}` }, [
-        r.url && h('a', { text: 'Open', href: r.url, target: '_blank', rel: 'noopener noreferrer' })]);
-    }));
-  }
-
+  // A short summary; the full entry is on the Info tab.
   async function openInfo(key) {
     const info = window.INFO_CONTENT.stats[key];
     if (!info) return;
-    const content = $('modal-content');
-    const heading = (text) => h('h3', { text });
     const today = h('div');
-    content.replaceChildren(
+    const link = h('a', { href: `#info/${key}`, text: 'Formula, limits and sources on the Info page →' });
+    link.addEventListener('click', () => closeDialog($('info-modal')));
+    $('modal-content').replaceChildren(
       h('h2', { id: 'info-title', text: info.title }), h('div', { class: 'modal-range', text: info.label }),
-      heading('What it means'), h('p', { text: info.what }),
-      heading('How it’s calculated'), listOf(info.how),
-      heading('Inputs'), h('p', { text: info.inputs }), today,
-      heading('Limits'), listOf(info.limits),
+      h('p', { text: info.what }), today, h('p', { class: 'modal-more' }, [link]),
     );
-    if (info.refs.length) content.append(heading('Sources'), referenceList(info.refs));
-    // The sleep score builds on the regularity index.
-    if (key === 'sleep') {
-      const more = h('button', { type: 'button', class: 'gauge-action', text: 'About the Sleep Regularity Index' });
-      more.addEventListener('click', () => openInfo('sri'));
-      content.append(more);
-    }
     openDialog($('info-modal'));
-    const rows = inputRows(key, (await latestScores()).detail[key]);
+    const rows = UI.inputRows(key, (await latestScores()).detail[key]);
     if (rows.length) {
-      today.replaceChildren(heading('Inputs for the latest scored day'), h('ul', { class: 'breakdown' }, rows.map(([label, value]) => (
+      today.replaceChildren(h('h3', { text: 'Inputs for the latest scored day' }), h('ul', { class: 'breakdown' }, rows.map(([label, value]) => (
         h('li', {}, [h('span', { text: label }), h('span', { class: 'bk-val', text: value })])))));
     }
   }
+
+  // ---------- export ----------
+  $('export-btn').addEventListener('click', () => {
+    $('export-message').textContent = '';
+    openDialog($('export-modal'));
+  });
+
+  $('export-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const [dataset, format, from, to] = ['dataset', 'format', 'from', 'to'].map((name) => $('export-' + name).value);
+    const reversed = from && to && from > to;
+    $('export-message').textContent = reversed ? 'The start date is after the end date.' : '';
+    if (reversed) return;
+    const link = h('a', { href: api.exportUrl({ dataset, format, from, to }), download: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
 
   // ---------- settings ----------
   // Form field id -> setting. Empty means not set (null).

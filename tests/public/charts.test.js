@@ -142,3 +142,50 @@ test('only the newest of overlapping requests is current', () => {
   assert.equal(first(), false);
   assert.equal(second(), true);
 });
+
+test('a hash names a tab and optionally a section of it', () => {
+  assert.equal(UI.tabFromHash('#info/load'), 'info');
+  assert.equal(UI.sectionFromHash('#info/load'), 'load');
+  assert.equal(UI.sectionFromHash('#info/ref-3'), 'ref-3');
+  assert.equal(UI.sectionFromHash('#info'), null);
+  assert.equal(UI.sectionFromHash('#nope/load'), null);
+});
+
+test('the waveform in millivolts is the samples over the scaling factor', () => {
+  assert.deepEqual(UI.millivolts([0, 500, -250], 1000), [0, 0.5, -0.25]);
+  assert.equal(UI.millivolts([1], null), null);
+  assert.equal(UI.millivolts([1], 0), null);
+});
+
+test('steps are summed per hour of the day; an hour without samples is null', () => {
+  const bins = UI.hourBins([
+    { minute: '2026-06-01T00:10Z', steps: 5 }, { minute: '2026-06-01T00:50Z', steps: 7 },
+    { minute: '2026-06-01T02:00Z', steps: 0 },
+  ], '2026-06-01T00:00:00.000Z', '2026-06-01T23:00:00.000Z');
+  assert.equal(bins.length, 23); // a DST day
+  assert.deepEqual(bins.slice(0, 3).map((b) => b.steps), [12, null, 0]);
+  assert.equal(bins[1].at, Date.parse('2026-06-01T01:00:00Z'));
+});
+
+test('active minutes add up the levels, and dates shift', () => {
+  assert.equal(UI.activeMinutes({ LIGHT: 100, MODERATE: 20, VIGOROUS: 0 }), 120);
+  assert.equal(UI.activeMinutes(undefined), null);
+  assert.equal(UI.shiftDate('2026-03-01', -1), '2026-02-28');
+  assert.equal(UI.shiftDate('2026-12-31', 1), '2027-01-01');
+});
+
+test('clock times can be shown in a given time zone', () => {
+  assert.match(UI.fmtClock('2026-06-01T12:00:00Z', 'Asia/Tokyo'), /(21:00|09:00\s?PM)/);
+});
+
+test('the settings an Info entry uses, as they are now', () => {
+  const settings = { sex: null, maxHeartRate: null, sleepNeedBaseMinutes: 450, waistCm: 85, paFrequency: 2, paDuration: 1.5, paIntensity: 5 };
+  assert.deepEqual(UI.settingRows('sleep', settings, 30), [['Sleep need', '7h 30m']]);
+  assert.deepEqual(UI.settingRows('load', settings, 30), [['Sex', 'Not set'], ['Max heart rate', '187 bpm, from age']]);
+  assert.deepEqual(UI.settingRows('load', { ...settings, sex: 'female', maxHeartRate: 190 }, null),
+    [['Sex', 'female'], ['Max heart rate', '190 bpm, your setting']]);
+  assert.equal(UI.settingRows('load', settings, null)[1][1], 'Not set, and no age in the profile');
+  assert.equal(UI.settingRows('fitnessAge', settings, 30).find((r) => r[0] === 'Activity answers')[1], '2 × 1.5 × 5 = 15');
+  assert.equal(UI.settingRows('fitnessAge', { ...settings, paIntensity: null }, 30).find((r) => r[0] === 'Activity answers')[1], 'Not complete');
+  assert.deepEqual(UI.settingRows('steps', settings, 30), []);
+});

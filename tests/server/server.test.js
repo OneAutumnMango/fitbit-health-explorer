@@ -219,7 +219,8 @@ test('every script and stylesheet of the page is served', async (t) => {
   const { req } = await start(t);
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
   const files = [...html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css))"/g)].map((m) => m[1]);
-  for (const name of ['charts.js', 'tabs/home.js', 'tabs/sleep.js', 'tabs/recovery.js', 'tabs/training.js']) {
+  const tabs = ['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'];
+  for (const name of ['charts.js', ...tabs.map((id) => `tabs/${id}.js`)]) {
     assert.ok(files.includes(name), `${name} is on the page`);
   }
   for (const name of files) {
