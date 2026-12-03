@@ -3,6 +3,9 @@ node_modules/
 # Secrets — never commit
 credentials.json
 token.json
+.env
+.env.*
+!.env.example
 
 # Local data store
 data/
