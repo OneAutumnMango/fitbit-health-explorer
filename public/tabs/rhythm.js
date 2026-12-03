@@ -67,7 +67,8 @@
     );
   }
 
-  function ecgCards(list, first, ctx) {
+  // `loaded` is { id, reply } for the waveform read with the list.
+  function ecgCards(list, loaded, ctx) {
     if (!list.length) {
       return [UI.emptyCard('ECG recordings',
         'ECGs you take with a compatible device appear here. The ECG permission must be granted when connecting.', { wide: true })];
@@ -76,26 +77,32 @@
     const box = h('div');
     const error = h('p', { class: 'err', role: 'alert' });
     detail.append(box, error);
-    if (first) drawRecording(box, first);
+    const draw = (res) => {
+      error.textContent = res.success === false ? res.message : '';
+      if (res.success === false) box.replaceChildren();
+      else drawRecording(box, res.data);
+    };
+    // A later choice than the one this redraw was loaded for wins.
+    const current = list.some((e) => e.id === selected) ? selected : loaded?.id;
+    async function choose(id) {
+      const newest = waveRequest();
+      selected = id;
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(list[i].id === id)));
+      const res = await ctx.api.getEcg({ id });
+      if (newest()) draw(res); // else a later choice overtook this one
+    }
 
     const buttons = list.map((ecg, i) => {
-      const button = h('button', { type: 'button', id: `ecg-${i}`, 'aria-pressed': String(ecg.id === first?.id) }, [
+      const button = h('button', { type: 'button', id: `ecg-${i}`, 'aria-pressed': String(ecg.id === current) }, [
         h('strong', { text: resultText(ecg.result) }), h('span', { text: when(ecg.start) }), h('span', { text: bpm(ecg.avgHr) }),
       ]);
-      button.addEventListener('click', async () => {
-        const current = waveRequest();
-        selected = ecg.id;
-        for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
-        const res = await ctx.api.getEcg({ id: ecg.id });
-        if (!current()) return; // a later click overtook this one
-        error.textContent = res.success === false ? res.message : '';
-        if (res.success === false) box.replaceChildren();
-        else drawRecording(box, res.data);
-      });
+      button.addEventListener('click', () => choose(ecg.id));
       return button;
     });
     const records = UI.card('ECG recordings', { wide: true, sub: `${list.length}, newest first. Choose one to see it.` });
     records.append(h('ul', { class: 'record-list' }, buttons.map((b) => h('li', {}, [b]))));
+    if (loaded && current === loaded.id) draw(loaded.reply);
+    else if (current) choose(current);
     return [records, detail];
   }
 
@@ -116,7 +123,8 @@
     async load(api) {
       const data = await UI.ok(api.getHeartRhythm());
       const id = data.ecg.find((e) => e.id === selected)?.id ?? data.ecg[0]?.id;
-      return { ...data, shown: id ? await UI.ok(api.getEcg({ id })) : null };
+      // A failed waveform is shown in its card; the rest stays.
+      return { ...data, shown: id ? { id, reply: await api.getEcg({ id }) } : null };
     },
     render(root, { ecg, irn, shown }, ctx) {
       root.append(h('div', { class: 'alert', role: 'note' }, [

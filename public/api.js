@@ -36,6 +36,20 @@
       // The browser downloads this address itself.
       exportUrl: (options) => '/api/export?' + new URLSearchParams(
         Object.entries(options).filter(([, value]) => value)).toString(),
+      // Ask for the export first, so that an error is not saved as the file. A
+      // good reply is dropped unread.
+      checkExport: async (url) => {
+        const abort = new AbortController();
+        try {
+          const res = await fetchFn(url, { signal: abort.signal });
+          if (res.ok) {
+            abort.abort();
+            return { success: true };
+          }
+          const body = await res.json().catch(() => null);
+          return { success: false, message: body?.message || `HTTP ${res.status}` };
+        } catch (e) { return { success: false, message: e.message }; }
+      },
       startAuth: () => call('/api/auth/start'),
       completeAuth: (url) => post('/api/auth/complete', { url }),
       logout: () => post('/api/auth/disconnect'),

@@ -3,6 +3,7 @@
   const { h, svg } = UI;
   const GAP = 5 * 60000; // no line across longer gaps, as for wear time
   let chosen = null; // the picked date; null follows the latest
+  let newest = null; // the latest date with data, as last read
 
   const validDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '1970' && v < '3000';
 
@@ -17,17 +18,18 @@
     input.addEventListener('change', () => { if (document.activeElement !== input) pick(input.value); });
     input.addEventListener('blur', () => { if (input.value !== date) pick(input.value); });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(input.value); });
-    const button = (id, text, label, next) => {
+    // Counted from the date picked last, which may not be drawn yet.
+    const button = (id, text, label, step) => {
       const el = h('button', { type: 'button', id, text, 'aria-label': label });
-      el.addEventListener('click', () => pick(next));
+      el.addEventListener('click', () => pick(UI.shiftDate(chosen || latest || date, step)));
       return el;
     };
     const show = h('button', { type: 'button', id: 'day-show', text: 'Show' });
     show.addEventListener('click', () => pick(input.value));
     return h('div', { class: 'day-picker' }, [
-      button('day-previous', '← Previous', 'Previous day', UI.shiftDate(date, -1)),
+      button('day-previous', '← Previous', 'Previous day', -1),
       input, show,
-      button('day-next', 'Next →', 'Next day', UI.shiftDate(date, 1)),
+      button('day-next', 'Next →', 'Next day', 1),
     ]);
   }
 
@@ -86,10 +88,16 @@
     return [heart, histogram, steps, wearCard(day, ctx)];
   }
 
+  const today = () => new Date().toLocaleDateString('en-CA');
+
   UI.registerTab('day', {
+    key: () => chosen || '',
+    // The picker, so that another date can be chosen after a failed load.
+    fallback: (ctx) => picker(chosen || newest || today(), newest, ctx),
     async load(api) {
       const trends = await UI.ok(api.getTrends({ days: 1 }));
-      const latest = trends.range.end || new Date().toLocaleDateString('en-CA');
+      const latest = trends.range.end || today();
+      newest = latest;
       return { latest, day: await UI.ok(api.getDay({ date: chosen || latest })) };
     },
     render(root, { latest, day }, ctx) {

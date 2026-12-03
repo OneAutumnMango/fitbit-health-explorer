@@ -99,7 +99,8 @@
       view.dataset.drawn = '';
       view.replaceChildren(title(), h('p', { class: 'loading', role: 'status', text: 'Loading…' }));
     }
-    const range = `${tab}|${daysSelect.value}`;
+    // What the tab shows: its own state counts too, such as the Day tab's date.
+    const range = [tab, daysSelect.value, definition.key?.() ?? ''].join('|');
     try {
       const data = definition.load ? await definition.load(api, context()) : null;
       if (request !== viewRequest) return;
@@ -117,9 +118,18 @@
       if (request !== viewRequest) return;
       shown = null; // try again at the next poll
       console.warn(`[tab ${tab}] ${e.message}`);
-      if (view.dataset.drawn === range) return; // keep what is on screen
-      view.dataset.drawn = '';
-      view.replaceChildren(title(), UI.emptyState('Could not load this section', e.message, { big: true, icon: '⚠' }));
+      if (view.dataset.drawn === range) { // keep what is on screen, and say so
+        view.querySelector('.stale')?.remove();
+        view.children[0].after(h('p', { class: 'banner stale', role: 'status', text: `Could not update: ${e.message}` }));
+        return;
+      }
+      const before = view.dataset.drawn ? viewState() : null;
+      // Not a range, so the next successful draw keeps the focus too.
+      view.dataset.drawn = 'failed';
+      const controls = definition.fallback?.(context());
+      view.replaceChildren(title(), ...(controls ? [controls] : []),
+        UI.emptyState('Could not load this section', e.message, { big: true, icon: '⚠' }));
+      if (before) restore(before);
     }
   }
 
@@ -239,10 +249,15 @@
   });
 
   // ---------- dialogs ----------
-  const openers = new Map(); // dialog -> element to focus again
+  const openers = new Map(); // dialog -> what to focus again
 
   function openDialog(dialog) {
-    if (dialog.hidden) openers.set(dialog, document.activeElement);
+    if (dialog.hidden) {
+      const el = document.activeElement;
+      // A redraw replaces the view's elements, so remember which one it was.
+      const name = view.contains(el) ? nameOf(el) : null;
+      openers.set(dialog, { el, name, index: name && named(name).indexOf(el) });
+    }
     dialog.hidden = false;
     dialog.querySelector('.modal-close').focus();
   }
@@ -250,7 +265,9 @@
     if (dialog.hidden) return;
     dialog.hidden = true;
     const opener = openers.get(dialog);
-    if (opener?.isConnected) opener.focus();
+    if (!opener) return;
+    if (opener.el.isConnected) opener.el.focus();
+    else if (opener.name) (named(opener.name)[opener.index] || $('main')).focus();
   }
 
   const dialogs = [
@@ -311,13 +328,16 @@
     openDialog($('export-modal'));
   });
 
-  $('export-form').addEventListener('submit', (e) => {
+  $('export-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const [dataset, format, from, to] = ['dataset', 'format', 'from', 'to'].map((name) => $('export-' + name).value);
     const reversed = from && to && from > to;
     $('export-message').textContent = reversed ? 'The start date is after the end date.' : '';
     if (reversed) return;
-    const link = h('a', { href: api.exportUrl({ dataset, format, from, to }), download: true });
+    const url = api.exportUrl({ dataset, format, from, to });
+    const res = await api.checkExport(url);
+    if (!res.success) { $('export-message').textContent = `Export failed: ${res.message}`; return; }
+    const link = h('a', { href: url, download: true });
     document.body.append(link);
     link.click();
     link.remove();
