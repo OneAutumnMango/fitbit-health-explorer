@@ -4,138 +4,176 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { DataStore } = require('../../src/store/db');
-const { addDays } = require('../../src/core/baselines');
+const { addDays, computeBaselines } = require('../../src/core/baselines');
+const formulas = require('../../src/core/formulas');
 const {
-  recoveryScore, sleepScore, strainScore, readinessScore, bioAgeScore, computeAndSaveScores,
+  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, sleepDays, SCORE_REACH_DAYS,
 } = require('../../src/core/scoring');
 
 function freshStore() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-score-'));
-  return new DataStore({ dir }).init();
+  return new DataStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-score-')) }).init();
 }
-
-const flatBaseline = {
-  metrics: {
-    hrv: { mean: 50, sd: 10, n: 30 },
-    restingHr: { mean: 65, sd: 5, n: 30 },
-    sleepAsleepMin: { mean: 420, sd: 40, n: 30 },
-    respiratoryRate: { mean: 16, sd: 1, n: 30 },
-  },
-};
-
-test('recovery ≈ 50% at baseline', () => {
-  const record = { hrv: 50, restingHr: 65, sleepAsleepMin: 420, respiratoryRate: 16 };
-  const r = recoveryScore({ record, baselines: flatBaseline });
-  assert.ok(Math.abs(r.value - 50) <= 1, `expected ~50, got ${r.value}`);
+const DATE = '2026-06-22';
+const minutes = (date, from, count, avg) => Array.from({ length: count }, (_, i) => ({
+  minute: new Date(Date.parse(`${date}T${from}:00Z`) + i * 60000).toISOString().slice(0, 16),
+  avg, min: avg, max: avg, n: 1,
+}));
+const night = (date, start = '23:00', end = '07:00') => ({
+  start: `${addDays(date, -1)}T${start}:00Z`, end: `${date}T${end}:00Z`, nap: false, stageTimeline: [],
 });
 
-test('recovery high when HRV up + RHR down', () => {
-  const record = { hrv: 75, restingHr: 58, sleepAsleepMin: 470, respiratoryRate: 15 };
-  const r = recoveryScore({ record, baselines: flatBaseline });
-  assert.ok(r.value > 70, `expected >70, got ${r.value}`);
-  assert.equal(r.category, 'high');
-});
-
-test('recovery low when HRV down + RHR up', () => {
-  const record = { hrv: 30, restingHr: 75, sleepAsleepMin: 360, respiratoryRate: 18 };
-  const r = recoveryScore({ record, baselines: flatBaseline });
-  assert.ok(r.value < 30, `expected <30, got ${r.value}`);
-  assert.equal(r.category, 'low');
-});
-
-test('recovery null without baseline', () => {
-  const r = recoveryScore({ record: { hrv: 50 }, baselines: { metrics: {} } });
-  assert.equal(r.value, null);
-});
-
-test('recovery normalizes weights over present components', () => {
-  // only HRV available; should still produce a value
-  const r = recoveryScore({ record: { hrv: 70 }, baselines: { metrics: { hrv: { mean: 50, sd: 10, n: 30 } } } });
-  assert.ok(r.value > 90);
-});
-
-test('sleepScore rewards full restorative night', () => {
-  const record = {
-    sleepAsleepMin: 470, sleepDurationMin: 500, sleepEfficiency: 94,
-    sleepStages: { DEEP: 90, REM: 130, LIGHT: 250, AWAKE: 30 },
-  };
-  const s = sleepScore({ record, settings: { sleepNeedBaseMinutes: 480 } });
-  assert.ok(s.value >= 85, `expected high, got ${s.value}`);
-});
-
-test('sleepScore penalizes short fragmented night', () => {
-  const record = {
-    sleepAsleepMin: 240, sleepDurationMin: 360, sleepEfficiency: 67,
-    sleepStages: { DEEP: 20, REM: 30, LIGHT: 190, AWAKE: 120 },
-  };
-  const s = sleepScore({ record, settings: { sleepNeedBaseMinutes: 480 } });
-  assert.ok(s.value < 60, `expected low, got ${s.value}`);
-});
-
-test('strain increases with load and stays in 0–21', () => {
-  const light = strainScore({ record: { azmTotal: 1, activeEnergyKcal: 80, steps: 2000 } });
-  const hard = strainScore({ record: { azmTotal: 60, activeEnergyKcal: 900, steps: 18000 } });
-  assert.ok(light.value < hard.value);
-  assert.ok(hard.value <= 21 && light.value >= 0);
-  assert.equal(strainScore({ record: {} }).value, 0);
-});
-
-test('readiness blends recovery, sleep, strain', () => {
-  const r = readinessScore({ recovery: { value: 80 }, sleep: { value: 80 }, recentStrain: 5 });
-  assert.ok(r.value > 75);
-  assert.equal(readinessScore({}).value, null);
-});
-
-test('bio age trends younger with strong signals', () => {
-  const b = bioAgeScore({
-    profileAge: 32,
-    recovery: { value: 84 },
-    sleep: { value: 86 },
-    readiness: { value: 82 },
-    strain: { value: 14 },
-  });
-  assert.ok(b.value < 32, `expected younger than 32, got ${b.value}`);
-  assert.ok(b.paceOfAging < 1, `expected pace <1, got ${b.paceOfAging}`);
-});
-
-test('bio age is null without profile age', () => {
-  const b = bioAgeScore({
-    profileAge: null,
-    recovery: { value: 80 },
-    sleep: { value: 80 },
-    readiness: { value: 80 },
-    strain: { value: 14 },
-  });
-  assert.equal(b.value, null);
-});
-
-test('computeAndSaveScores persists for a day with baseline history', () => {
+test('baselines carry ln(HRV) statistics', () => {
   const s = freshStore();
-  s.setSetting('profile', { age: 30 });
-  // Varied history so baselines have non-zero SD (real data always varies).
-  for (let i = 1; i <= 30; i++) {
-    s.upsertDailyMetric(addDays('2026-06-22', -i), {
-      hrv: 45 + (i % 7), restingHr: 64 + (i % 4), sleepAsleepMin: 400 + (i % 5) * 15,
-      respiratoryRate: 15.5 + (i % 3) * 0.5,
-      azmTotal: 8 + (i % 6), activeEnergyKcal: 280 + (i % 5) * 20, steps: 5000 + (i % 7) * 500,
-      sleepDurationMin: 440 + (i % 4) * 10, sleepEfficiency: 90 + (i % 5),
-      sleepStages: { DEEP: 70, REM: 100, LIGHT: 250, AWAKE: 30 },
-    });
+  s.upsertDailyMetric(addDays(DATE, -2), { hrv: 20 });
+  s.upsertDailyMetric(addDays(DATE, -1), { hrv: 80 });
+  const { lnHrv } = computeBaselines(s, { asOfDate: DATE }).metrics;
+  assert.equal(lnHrv.n, 2);
+  assert.ok(Math.abs(lnHrv.mean - Math.log(40)) < 1e-9);
+});
+
+test('a day without inputs gets a row of nulls with reasons', () => {
+  const s = freshStore();
+  s.upsertDailyMetric(DATE, { steps: 100 });
+  const row = computeAndSaveScores(s, DATE);
+  for (const key of ['recovery', 'sleep', 'load', 'trimp', 'hrvStatus', 'sri', 'fitnessAge', 'vo2']) {
+    assert.equal(row[key], null, key);
   }
-  s.upsertDailyMetric('2026-06-22', {
-    hrv: 70, restingHr: 60, sleepAsleepMin: 460, respiratoryRate: 15,
-    azmTotal: 20, activeEnergyKcal: 400, steps: 9000,
-    sleepDurationMin: 480, sleepEfficiency: 95, sleepStages: { DEEP: 90, REM: 120, LIGHT: 240, AWAKE: 20 },
-  });
-  const scores = computeAndSaveScores(s, '2026-06-22');
-  assert.ok(scores.recovery.value > 60, `recovery ${scores.recovery.value}`);
-  assert.ok(scores.sleep.value > 70, `sleep ${scores.sleep.value}`);
-  assert.ok(scores.strain.value > 0);
-  assert.ok(scores.readiness.value > 60, `readiness ${scores.readiness.value}`);
-  assert.ok(scores.bioAge.value != null, 'bio age should be computed');
-  // persisted
-  const saved = s.getScores('2026-06-22');
-  assert.equal(saved.recovery, scores.recovery.value);
-  assert.equal(saved.bioAge, scores.bioAge.value);
-  assert.ok(saved.detail);
+  assert.deepEqual(row.detail.load.missing, ['sex', 'restingHr', 'maxHr', 'heartRate']);
+  assert.deepEqual(row.detail.fitnessAge.missing, ['sex', 'waist', 'activity', 'age', 'restingHr']);
+  assert.ok(row.detail.sleep.reason && row.detail.recovery.reason && row.detail.hrvStatus.reason);
+  assert.deepEqual(s.getScores(DATE), row);
+  assert.equal(computeAndSaveScores(s, '2026-01-01'), null);
+});
+
+test('scores every input of a full day', () => {
+  const s = freshStore();
+  s.setSetting('timeZone', 'UTC');
+  s.setSetting('profile', { age: 40 });
+  s.updateSettings({ sex: 'male', waistCm: 85, paFrequency: 2, paDuration: 1.5, paIntensity: 5 });
+  // 60 baseline days at 40-44 ms, then a week at 60 ms.
+  for (let i = 66; i >= 7; i--) s.upsertDailyMetric(addDays(DATE, -i), { hrv: 40 + (i % 5), restingHr: 60 + (i % 3) });
+  for (let i = 6; i >= 0; i--) {
+    const date = addDays(DATE, -i);
+    s.upsertDailyMetric(date, { hrv: 60, restingHr: 60, sleepAsleepMin: 480, sleepDurationMin: 500 });
+    s.upsertSleepSessions([night(date)], 'UTC');
+  }
+  s.upsertHrMinutes(minutes(DATE, '12:00', 30, 150));
+  const row = computeAndSaveScores(s, DATE);
+
+  assert.equal(row.hrvStatus, 'above');
+  assert.equal(row.detail.hrvStatus.mean7Ms, 60);
+  assert.ok(row.recovery > 50);
+  // Identical nights: perfectly regular, full duration and efficiency.
+  assert.equal(row.sri, 100);
+  assert.equal(row.sleep, 100);
+  // Max heart rate from age: 208 - 0.7 * 40 = 180.
+  const trimp = formulas.trimp({ minutes: Array(30).fill(150), restingHr: 60, maxHr: 180, sex: 'male' });
+  assert.equal(row.trimp, Math.round(trimp * 10) / 10);
+  assert.equal(row.load, formulas.loadGauge(trimp));
+  assert.equal(row.detail.load.maxHrSource, 'age');
+  const vo2 = formulas.vo2Peak({ sex: 'male', age: 40, pa: 15, waistCm: 85, restingHr: 60 });
+  assert.equal(row.vo2, Math.round(vo2 * 10) / 10);
+  assert.equal(row.fitnessAge, Math.round(formulas.fitnessAge(vo2, 'male')));
+  assert.ok(row.detail.fitnessAge.range.low <= row.fitnessAge);
+
+  s.setSetting('maxHeartRate', 200);
+  const manual = computeAndSaveScores(s, DATE);
+  assert.equal(manual.detail.load.maxHr, 200);
+  assert.equal(manual.detail.load.maxHrSource, 'setting');
+  assert.ok(manual.trimp < row.trimp);
+});
+
+test('load uses the local day and a resting heart rate at most 30 days old', () => {
+  const s = freshStore();
+  s.setSetting('timeZone', 'Pacific/Auckland'); // UTC+12 in June
+  s.setSetting('profile', { age: 40 });
+  s.setSetting('sex', 'female');
+  s.upsertDailyMetric(addDays(DATE, -30), { restingHr: 60 });
+  s.upsertDailyMetric(DATE, { steps: 1 });
+  s.upsertHrMinutes([...minutes(addDays(DATE, -1), '12:00', 5, 150), ...minutes(DATE, '12:00', 7, 150)]);
+  const row = computeAndSaveScores(s, DATE);
+  assert.equal(row.detail.load.minutes, 5);
+  assert.equal(row.detail.load.restingHr, 60);
+  assert.equal(row.detail.load.restingHrDate, addDays(DATE, -30));
+  s.upsertDailyMetric(addDays(DATE, -30), { restingHr: null });
+  s.upsertDailyMetric(addDays(DATE, -31), { restingHr: 60 });
+  assert.equal(computeAndSaveScores(s, DATE).load, null);
+});
+
+test('fitness age takes the median resting heart rate of the last 7 days', () => {
+  const s = freshStore();
+  [[7, 200], [6, 50], [3, 52], [0, 90]].forEach(([ago, hr]) => s.upsertDailyMetric(addDays(DATE, -ago), { restingHr: hr }));
+  assert.equal(computeAndSaveScores(s, DATE).detail.fitnessAge.restingHr, 52);
+});
+
+test('sleep days run noon to noon, keep one length across DST and skip days without a wake', () => {
+  // Clocks go forward in London on 2026-03-29 and back on 2026-10-25.
+  for (const date of ['2026-04-01', '2026-10-28']) {
+    const sessions = [];
+    for (let i = 0; i < 7; i++) if (i !== 2) sessions.push({ ...night(addDays(date, -i)), date: addDays(date, -i) });
+    const days = sleepDays(sessions, date, 'Europe/London');
+    assert.equal(days.length, 7);
+    assert.equal(days.filter(Boolean).length, 6);
+    assert.equal(days[4], null);
+    assert.deepEqual([...new Set(days.filter(Boolean).map((d) => d.length))], [1440]);
+  }
+});
+
+test('sleep minutes: awake stages are not asleep, a session without stages is', () => {
+  const at = (clock) => `${DATE}T${clock}:00Z`;
+  const staged = {
+    date: DATE, start: at('01:00'), end: at('02:00'),
+    stageTimeline: [{ type: 'LIGHT', start: at('01:00'), end: at('01:30') }, { type: 'AWAKE', start: at('01:30'), end: at('02:00') }],
+  };
+  const plain = { date: DATE, start: at('03:00'), end: at('04:00'), stageTimeline: [] };
+  const day = sleepDays([staged, plain], DATE, 'UTC').at(-1);
+  assert.equal(day.filter(Boolean).length, 90);
+  assert.equal(day.indexOf(true), 13 * 60); // minutes after the previous noon
+});
+
+test('recompute covers the range only and includes days that have only heart rate', () => {
+  const s = freshStore();
+  s.upsertDailyMetric('2026-06-01', { steps: 1 });
+  s.upsertDailyMetric('2026-06-10', { steps: 1 });
+  s.upsertHrMinutes(minutes('2026-06-05', '10:00', 2, 100));
+  assert.equal(recomputeRange(s, '2026-06-02', '2026-06-30'), 2);
+  assert.deepEqual(s.getScoresRange().map((r) => r.date), ['2026-06-05', '2026-06-10']);
+  assert.equal(recomputeAll(s), 3);
+  assert.equal(SCORE_REACH_DAYS, 66);
+});
+
+test('an old score version is recomputed once', () => {
+  const s = freshStore();
+  s.upsertDailyMetric(DATE, { steps: 1 });
+  s.saveScores(DATE, { recovery: 72, strain: 8.4, readiness: 60, bioAge: 30 });
+  assert.equal(ensureScoreVersion(s), true);
+  assert.equal(s.getSetting('scoreVersion'), 2);
+  assert.deepEqual(Object.keys(s.getScores(DATE)).sort(),
+    ['date', 'detail', 'fitnessAge', 'hrvStatus', 'load', 'recovery', 'sleep', 'sri', 'trimp', 'vo2']);
+  s.saveScores(DATE, { recovery: 1 });
+  assert.equal(ensureScoreVersion(s), false);
+  assert.equal(s.getScores(DATE).recovery, 1);
+});
+
+test('three years with minute heart rate recompute in under 60 s', () => {
+  const s = freshStore();
+  s.setSetting('timeZone', 'Europe/London');
+  s.setSetting('profile', { age: 40 });
+  s.updateSettings({ sex: 'male', waistCm: 85, paFrequency: 2, paDuration: 1.5, paIntensity: 5 });
+  const days = {};
+  const sessions = [];
+  const count = 3 * 365;
+  for (let i = 0; i < count; i++) {
+    const date = addDays('2023-07-01', i);
+    days[date] = { hrv: 40 + (i % 9), restingHr: 58 + (i % 5), respiratoryRate: 15 + (i % 3), sleepAsleepMin: 400 + (i % 60), sleepDurationMin: 470 };
+    sessions.push(night(date));
+    s.upsertHrMinutes(minutes(date, '00:00', 1440, 60 + (i % 90)));
+  }
+  s.upsertManyDailyMetrics(days);
+  s.upsertSleepSessions(sessions, 'Europe/London');
+  const start = Date.now();
+  assert.ok(recomputeAll(s) >= count);
+  const seconds = (Date.now() - start) / 1000;
+  console.log(`recomputed ${count} days in ${seconds.toFixed(1)} s`);
+  assert.ok(seconds < 60);
 });

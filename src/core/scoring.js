@@ -1,227 +1,240 @@
-// scoring.js — derived health scores (Recovery, Sleep, Strain, Readiness).
-//
-// All scoring functions are PURE: they take a day's metric record + trailing
-// baselines + settings and return a score object with transparent components.
-// This keeps the model unit-testable and tunable (weights live in settings).
-const { computeBaselines, zScore } = require('./baselines');
+// scoring.js — gathers each score's inputs from the store, calls the pure
+// formulas and saves one row per date:
+// { date, recovery, sleep, load, trimp, hrvStatus, sri, fitnessAge, vo2, detail }
+// A missing input gives null plus a reason, never a default value.
+const formulas = require('./formulas');
+const { computeBaselines, addDays } = require('./baselines');
+const { dayBounds } = require('./dates');
 
-// ---- math helpers ----
-function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-function round1(v) { return Math.round(v * 10) / 10; }
-function neg(x) { return x == null ? null : -x; }
+const SCORE_VERSION = 2;
+// The furthest a score looks back: HRV status uses 7 + 60 days.
+const SCORE_REACH_DAYS = 66;
+const RESTING_HR_MAX_AGE_DAYS = 30;
+const LOAD_TAU = 100; // app estimate
+const SRI_DAYS = 7;
+const DAY_MINUTES = 1440;
+const MINUTE = 60000;
 
-// Error function (Abramowitz & Stegun 7.1.26) → standard normal CDF.
-function erf(x) {
-  const t = 1 / (1 + 0.3275911 * Math.abs(x));
-  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
-  return x >= 0 ? y : -y;
-}
-function normalCDF(z) { return 0.5 * (1 + erf(z / Math.SQRT2)); }
-
-function recoveryCategory(v) { return v <= 33 ? 'low' : v <= 66 ? 'moderate' : 'high'; }
-function strainCategory(v) { return v < 10 ? 'light' : v < 14 ? 'moderate' : v < 18 ? 'high' : 'all-out'; }
-
-const DEFAULT_RECOVERY_WEIGHTS = { hrv: 0.5, restingHr: 0.25, sleep: 0.15, respiratoryRate: 0.1 };
-const DEFAULT_BIO_AGE_WEIGHTS = { recovery: 0.35, sleep: 0.25, readiness: 0.2, strainBalance: 0.2 };
-
-// ---- Recovery (0–100%) ----
-// Composite of baseline-relative z-scores mapped through the normal CDF, so a
-// day at the personal baseline ≈ 50%. Higher HRV / sleep good; higher RHR /
-// respiratory rate bad. Weights normalize over the components actually present.
-function recoveryScore({ record, baselines, weights = DEFAULT_RECOVERY_WEIGHTS }) {
-  const b = baselines.metrics || {};
-  const comps = [];
-  const add = (key, z, w) => { if (z != null && w > 0) comps.push({ key, z, w }); };
-  add('hrv', zScore(record.hrv, b.hrv), weights.hrv);
-  add('restingHr', neg(zScore(record.restingHr, b.restingHr)), weights.restingHr);
-  add('sleep', zScore(record.sleepAsleepMin, b.sleepAsleepMin), weights.sleep);
-  add('respiratoryRate', neg(zScore(record.respiratoryRate, b.respiratoryRate)), weights.respiratoryRate);
-
-  if (!comps.length) return { value: null, reason: 'insufficient baseline', components: [] };
-  const wsum = comps.reduce((a, c) => a + c.w, 0);
-  const composite = comps.reduce((a, c) => a + c.w * c.z, 0) / wsum;
-  const value = clamp(Math.round(100 * normalCDF(composite)), 1, 99);
-  return {
-    value,
-    category: recoveryCategory(value),
-    composite: round1(composite),
-    components: comps.map((c) => ({ key: c.key, z: round1(c.z), weight: c.w })),
-  };
+const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
+const isPositive = (v) => Number.isFinite(v) && v > 0;
+const datesFrom = (from, to) => {
+  const dates = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  return dates;
+};
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }
 
-// ---- Sleep score (0–100%) ----
-function sleepScore({ record, settings }) {
-  if (record.sleepAsleepMin == null && record.sleepDurationMin == null) {
-    return { value: null, reason: 'no sleep data' };
-  }
-  const need = (settings && settings.sleepNeedBaseMinutes) || 480;
-  const asleep = record.sleepAsleepMin != null ? record.sleepAsleepMin : record.sleepDurationMin;
-  const inbed = record.sleepDurationMin != null ? record.sleepDurationMin : asleep;
-  const stages = record.sleepStages || {};
+// The 7 "noon to noon" days ending on `date`, oldest first: 1440 booleans
+// (asleep) each, or null for a day on which no stored session wakes. Every day
+// is the 24 hours before local noon, so DST does not change its length.
+function sleepDays(sessions, date, timeZone, boundsOf = dayBounds) {
+  const spans = sessions.flatMap((s) => {
+    const stages = s.stageTimeline?.length ? s.stageTimeline.filter((x) => x.type !== 'AWAKE') : [s];
+    return stages.map((x) => [Date.parse(x.start), Date.parse(x.end)]);
+  }).filter(([start, end]) => end > start);
+  const woke = new Set(sessions.map((s) => s.date));
 
-  const durationPct = clamp(asleep / need, 0, 1);
-  const efficiency = inbed > 0
-    ? clamp(record.sleepEfficiency != null ? record.sleepEfficiency / 100 : asleep / inbed, 0, 1)
-    : 0;
-  const restorative = asleep > 0
-    ? clamp(((stages.DEEP || 0) + (stages.REM || 0)) / asleep / 0.45, 0, 1)
-    : 0;
-  const awake = stages.AWAKE || 0;
-  const disturbance = (asleep + awake) > 0
-    ? clamp(1 - (awake / (asleep + awake)) / 0.15, 0, 1)
-    : 1;
-
-  const w = { duration: 0.5, efficiency: 0.2, restorative: 0.2, disturbance: 0.1 };
-  const value = clamp(Math.round(100 * (
-    w.duration * durationPct + w.efficiency * efficiency +
-    w.restorative * restorative + w.disturbance * disturbance
-  )), 1, 100);
-
-  return {
-    value,
-    category: recoveryCategory(value),
-    components: {
-      durationPct: round1(durationPct), efficiency: round1(efficiency),
-      restorative: round1(restorative), disturbance: round1(disturbance),
-      needMin: need, asleepMin: asleep, inBedMin: inbed,
-    },
-  };
+  return datesFrom(addDays(date, 1 - SRI_DAYS), date).map((day) => {
+    if (!woke.has(day)) return null;
+    const noon = Date.parse(boundsOf(day, timeZone)[1]) - 12 * 60 * MINUTE;
+    const first = noon - DAY_MINUTES * MINUTE;
+    const asleep = new Array(DAY_MINUTES).fill(false);
+    for (const [start, end] of spans) {
+      const from = Math.max(0, Math.ceil((start - first) / MINUTE));
+      const to = Math.min(DAY_MINUTES, Math.ceil((end - first) / MINUTE));
+      for (let i = from; i < to; i++) asleep[i] = true;
+    }
+    return asleep;
+  });
 }
 
-// ---- Strain (0–21) ----
-// Logarithmic cardiovascular/exertion load approximated from weighted active
-// zone minutes, active energy, and steps. Constants are tunable.
-function strainScore({ record, settings }) {
-  const azm = record.azmTotal || 0;
-  const energy = record.activeEnergyKcal || 0;
-  const steps = record.steps || 0;
-  const raw = azm * 1.0 + energy / 100 + steps / 2000;
-
-  const K = (settings && settings.strainK) || 6.0;
-  const S = (settings && settings.strainS) || 6.0;
-  if (raw <= 0) return { value: 0, raw: 0, category: 'light' };
-  const value = clamp(K * Math.log1p(raw / S), 0, 21);
-  return { value: round1(value), raw: round1(raw), category: strainCategory(value) };
-}
-
-// ---- Readiness (0–100) ----  (Bevel-style blend)
-function readinessScore({ recovery, sleep, recentStrain }) {
-  const parts = [];
-  if (recovery && recovery.value != null) parts.push({ v: recovery.value, w: 0.5 });
-  if (sleep && sleep.value != null) parts.push({ v: sleep.value, w: 0.35 });
-  if (recentStrain != null) parts.push({ v: clamp(100 - (recentStrain / 21) * 100, 0, 100), w: 0.15 });
-  if (!parts.length) return { value: null, reason: 'insufficient inputs' };
-  const wsum = parts.reduce((a, p) => a + p.w, 0);
-  const value = clamp(Math.round(parts.reduce((a, p) => a + p.v * p.w, 0) / wsum), 1, 100);
-  return { value, category: recoveryCategory(value) };
-}
-
-// ---- Physiological Age (years) ----
-// WHOOP-inspired age estimate using Fitbit-derived readiness signals.
-// Positive ageDelta means "years younger than chronological age".
-function bioAgeScore({
-  profileAge, recovery, sleep, readiness, strain,
-  prevBioAge, weights = DEFAULT_BIO_AGE_WEIGHTS,
-}) {
-  if (!(typeof profileAge === 'number' && Number.isFinite(profileAge) && profileAge > 0)) {
-    return { value: null, reason: 'no profile age' };
-  }
-
-  const strainBalance = strain && strain.value != null
-    ? clamp(100 * (1 - Math.min(Math.abs(strain.value - 14) / 14, 1)), 0, 100)
-    : null;
-  const comps = [];
-  const add = (key, v, w) => { if (v != null && w > 0) comps.push({ key, v, w }); };
-  add('recovery', recovery && recovery.value, weights.recovery);
-  add('sleep', sleep && sleep.value, weights.sleep);
-  add('readiness', readiness && readiness.value, weights.readiness);
-  add('strainBalance', strainBalance, weights.strainBalance);
-  if (!comps.length) return { value: null, reason: 'insufficient inputs' };
-
-  const wsum = comps.reduce((a, c) => a + c.w, 0);
-  const composite = comps.reduce((a, c) => a + c.v * c.w, 0) / wsum; // 0-100
-  const instantDelta = clamp((50 - composite) / 3, -12, 12);
-  const instantAge = profileAge + instantDelta;
-  const smoothedAge = prevBioAge != null ? (prevBioAge * 0.8 + instantAge * 0.2) : instantAge;
-  const paceOfAging = clamp(1 + (50 - composite) / 50, 0.6, 1.4); // <1 slower, >1 faster
-  const value = round1(smoothedAge);
-  const ageDelta = round1(profileAge - value);
-
-  return {
-    value,
-    profileAge: round1(profileAge),
-    ageDelta,
-    paceOfAging: round1(paceOfAging),
-    composite: round1(composite),
-    components: comps.map((c) => ({ key: c.key, value: round1(c.v), weight: c.w })),
-  };
-}
-
-// ---- orchestration ----
-// Pure: compute all scores for one day from prepared inputs.
-function scoreDay({ record, baselines, settings, recentStrain }) {
-  const weights = (settings && settings.scoreWeights && settings.scoreWeights.recovery) || DEFAULT_RECOVERY_WEIGHTS;
-  const recovery = recoveryScore({ record, baselines, weights });
-  const sleep = sleepScore({ record, settings });
-  const strain = strainScore({ record, settings });
-  const readiness = readinessScore({ recovery, sleep, recentStrain });
-  const profileAgeRaw = settings && settings.profile ? settings.profile.age : null;
-  const profileAgeNum = Number(profileAgeRaw);
-  const profileAge = Number.isFinite(profileAgeNum) && profileAgeNum > 0 ? profileAgeNum : null;
-  const prevBioAge = settings && typeof settings.prevBioAge === 'number' ? settings.prevBioAge : null;
-  const bioAge = bioAgeScore({ profileAge, recovery, sleep, readiness, strain, prevBioAge });
-  return { date: record.date, recovery, sleep, strain, readiness, bioAge };
-}
-
-// Gather inputs from the store, compute, persist, and return scores for `date`.
-function computeAndSaveScores(store, date) {
-  const record = store.getDailyMetric(date);
-  if (!record) return null;
+// Everything the scores of the dates in [from, to] read, loaded once.
+function loadContext(store, from, to) {
   const settings = store.getSettings();
-  const baselines = computeBaselines(store, { asOfDate: date });
-
-  // Recent strain = the prior day's strain (independent of today's scores).
-  const { addDays } = require('./baselines');
-  const prevDate = addDays(date, -1);
-  const prev = store.getDailyMetric(prevDate);
-  const prevScores = store.getScores(prevDate);
-  const recentStrain = prev ? strainScore({ record: prev, settings }).value : null;
-
-  const withPrev = Object.assign({}, settings, {
-    prevBioAge: prevScores && typeof prevScores.bioAge === 'number' ? prevScores.bioAge : null,
-  });
-  const scores = scoreDay({ record, baselines, settings: withPrev, recentStrain });
-  store.saveScores(date, {
-    recovery: scores.recovery.value,
-    sleep: scores.sleep.value,
-    strain: scores.strain.value,
-    readiness: scores.readiness.value,
-    bioAge: scores.bioAge.value,
-    paceOfAging: scores.bioAge.paceOfAging,
-    detail: scores,
-    baselineN: baselines.n,
-  });
-  return scores;
+  const reach = Math.max(SCORE_REACH_DAYS, settings.baselineWindowDays || 0);
+  const first = from && addDays(from, -reach);
+  const metrics = new Map(store.getMetricsRange(first, to).map((m) => [m.date, m]));
+  const sessions = new Map();
+  for (const s of store.getSleepSessions(first, to && addDays(to, 1))) {
+    if (!sessions.has(s.date)) sessions.set(s.date, []);
+    sessions.get(s.date).push(s);
+  }
+  const timeZone = settings.timeZone || 'UTC';
+  const bounds = new Map();
+  const boundsOf = (date) => {
+    if (!bounds.has(date)) bounds.set(date, dayBounds(date, timeZone));
+    return bounds.get(date);
+  };
+  // The records of the dates [a, b] that exist, oldest first.
+  const range = (a, b) => datesFrom(a, b).map((d) => metrics.get(d)).filter(Boolean);
+  // The sliver of a store that computeBaselines reads.
+  const cached = { getSettings: () => settings, getMetricsRange: range };
+  return { store, settings, timeZone, metrics, sessions, boundsOf, range, cached };
 }
 
-// Compute+save scores for the dates in [from, to] that have metrics, oldest
-// first. One transaction: a commit per day would block the server far longer.
+function hrvStatusFor({ range }, date) {
+  const hrv = (a, b) => range(addDays(date, a), addDays(date, b)).map((r) => r.hrv);
+  return formulas.hrvStatus({ recent: hrv(-6, 0), baseline: hrv(-66, -7) });
+}
+
+function regularityFor({ sessions, timeZone, boundsOf }, date) {
+  // One day either side: their sessions can reach into the first and last window.
+  const nearby = datesFrom(addDays(date, -SRI_DAYS), addDays(date, 1)).flatMap((d) => sessions.get(d) || []);
+  const days = sleepDays(nearby, date, timeZone, boundsOf);
+  return { value: formulas.sleepRegularity(days), daysWithData: days.filter(Boolean).length };
+}
+
+function loadFor({ store, settings, boundsOf, range }, date) {
+  const resting = range(addDays(date, -RESTING_HR_MAX_AGE_DAYS), date)
+    .filter((r) => isPositive(r.restingHr)).at(-1);
+  const age = Number(settings.profile?.age);
+  const manual = isPositive(settings.maxHeartRate) ? settings.maxHeartRate : null;
+  const maxHr = manual ?? formulas.tanakaMaxHr(age);
+  const sex = settings.sex ?? null;
+  const minutes = store.getHrMinutes(...boundsOf(date)).map((m) => m.avg);
+  const restingHr = resting?.restingHr ?? null;
+
+  const missing = [
+    !sex && 'sex', restingHr == null && 'restingHr', maxHr == null && 'maxHr', !minutes.length && 'heartRate',
+  ].filter(Boolean);
+  const trimp = formulas.trimp({ minutes, restingHr, maxHr, sex });
+  return {
+    value: formulas.loadGauge(trimp, LOAD_TAU),
+    trimp: round1(trimp),
+    minutes: minutes.length,
+    restingHr,
+    restingHrDate: resting?.date ?? null,
+    maxHr: round1(maxHr),
+    maxHrSource: manual != null ? 'setting' : maxHr != null ? 'age' : null,
+    sex,
+    tau: LOAD_TAU,
+    missing,
+  };
+}
+
+function fitnessFor({ settings, range }, date) {
+  const readings = range(addDays(date, -6), date).map((r) => r.restingHr).filter(isPositive);
+  const restingHr = median(readings);
+  const ageValue = Number(settings.profile?.age);
+  const age = isPositive(ageValue) ? ageValue : null;
+  const sex = settings.sex ?? null;
+  const waistCm = settings.waistCm ?? null;
+  const pa = formulas.paIndex({
+    frequency: settings.paFrequency, duration: settings.paDuration, intensity: settings.paIntensity,
+  });
+  const missing = [
+    !sex && 'sex', waistCm == null && 'waist', pa == null && 'activity', age == null && 'age',
+    restingHr == null && 'restingHr',
+  ].filter(Boolean);
+  const vo2 = formulas.vo2Peak({ sex, age, pa, waistCm, restingHr });
+  const value = formulas.fitnessAge(vo2, sex);
+  const range95 = formulas.fitnessAgeRange(vo2, sex);
+  return {
+    value: value == null ? null : Math.round(value),
+    range: range95 && { low: Math.round(range95.low), high: Math.round(range95.high) },
+    vo2: round1(vo2),
+    restingHr,
+    restingHrDays: readings.length,
+    age,
+    sex,
+    waistCm,
+    pa,
+    missing,
+  };
+}
+
+// Compute and save one date. Returns the saved row.
+function scoreDate(context, date) {
+  const { store, settings, metrics, cached } = context;
+  const record = metrics.get(date) || { date };
+
+  const baselines = computeBaselines(cached, { asOfDate: date });
+  const recovery = formulas.recoveryScore({
+    record, baselines, weights: settings.scoreWeights?.recovery,
+  });
+  const regularity = regularityFor(context, date);
+  const sleepInputs = {
+    asleepMin: record.sleepAsleepMin ?? null,
+    inBedMin: record.sleepDurationMin ?? null,
+    needMin: settings.sleepNeedBaseMinutes,
+    sri: regularity.value,
+  };
+  const sleep = { ...formulas.sleepScore(sleepInputs), ...sleepInputs, sri: round1(regularity.value) };
+  const hrvStatus = hrvStatusFor(context, date);
+  const load = loadFor(context, date);
+  const fitnessAge = fitnessFor(context, date);
+  const sri = { value: round1(regularity.value), daysWithData: regularity.daysWithData };
+
+  return store.saveScores(date, {
+    recovery: recovery.value,
+    sleep: sleep.value,
+    load: load.value,
+    trimp: load.trimp,
+    hrvStatus: hrvStatus.status,
+    sri: sri.value,
+    fitnessAge: fitnessAge.value,
+    vo2: fitnessAge.vo2,
+    detail: { recovery, sleep, hrvStatus, sri, load, fitnessAge },
+  });
+}
+
+const hasHeartRate = ({ store, boundsOf }, date) => store.getHrMinutes(...boundsOf(date)).length > 0;
+
+// Compute and save one date, if it has daily metrics or heart rate.
+function computeAndSaveScores(store, date) {
+  const context = loadContext(store, date, date);
+  if (!context.metrics.has(date) && !hasHeartRate(context, date)) return null;
+  return scoreDate(context, date);
+}
+
+// The dates in [from, to] that have daily metrics or heart rate, oldest first.
+// Heart rate can be stored before the day has any metrics.
+function datesToScore(context, from, to) {
+  const { store, metrics } = context;
+  const span = store.hrSpan();
+  const known = [...metrics.keys()].filter((d) => (!from || d >= from) && (!to || d <= to));
+  if (!span) return known.sort();
+  // A day either side of the UTC dates covers every time zone.
+  let first = addDays(span.first.slice(0, 10), -1);
+  let last = addDays(span.last.slice(0, 10), 1);
+  if (from && from > first) first = from;
+  if (to && to < last) last = to;
+  const extra = datesFrom(first, last).filter((d) => !metrics.has(d) && hasHeartRate(context, d));
+  return [...known, ...extra].sort();
+}
+
+// Compute and save the scores of [from, to] (both optional), in one
+// transaction: a commit per day would block the server far longer.
 function recomputeRange(store, from, to) {
-  const dates = store.getMetricsRange(from, to).map((m) => m.date);
+  const context = loadContext(store, from, to);
   let n = 0;
   store._transaction(() => {
-    for (const d of dates) { if (computeAndSaveScores(store, d)) n++; }
+    for (const date of datesToScore(context, from, to)) {
+      scoreDate(context, date);
+      n++;
+    }
   });
   return n;
 }
 
-// Compute+save scores for every date that has metrics (used after a sync).
 function recomputeAll(store) {
   return recomputeRange(store);
 }
 
+// Rescore everything once when the stored rows were made by older formulas.
+function ensureScoreVersion(store) {
+  if (store.getSetting('scoreVersion') === SCORE_VERSION) return false;
+  recomputeAll(store);
+  store.setSetting('scoreVersion', SCORE_VERSION);
+  return true;
+}
+
 module.exports = {
-  recoveryScore, sleepScore, strainScore, readinessScore, bioAgeScore,
-  scoreDay, computeAndSaveScores, recomputeRange, recomputeAll,
-  normalCDF, clamp, DEFAULT_RECOVERY_WEIGHTS, DEFAULT_BIO_AGE_WEIGHTS,
+  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, sleepDays,
+  SCORE_REACH_DAYS, SCORE_VERSION,
 };

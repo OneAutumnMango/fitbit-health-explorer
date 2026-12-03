@@ -156,6 +156,21 @@ test('runSync: time zone is fetched and stored unless configured', async () => {
   assert.equal(configured.calls.zone, 0);
   assert.equal(configured.calls.dash[0].timeZone, 'Pacific/Auckland');
 });
+test('runSync: stores the effective zone and rescores only the dates that can change', async () => {
+  const s = freshStore();
+  const configured = fakeHealth(dashboard(), 'Europe/London');
+  await runSync({ store: s, accessToken: 't', health: configured, timeZone: 'Pacific/Auckland' });
+  assert.equal(s.getSetting('timeZone'), 'Pacific/Auckland');
+
+  const old = addDays(todayISO(), -200);
+  s.upsertDailyMetric(old, { steps: 1 });
+  s.saveScores(old, { recovery: 1 });
+  await runSync({ store: s, accessToken: 't', health: configured, timeZone: 'Pacific/Auckland' });
+  assert.equal(s.getScores(old).recovery, 1);
+  // A new zone moves day boundaries, so everything is rescored.
+  await runSync({ store: s, accessToken: 't', health: configured, timeZone: 'UTC' });
+  assert.equal(s.getScores(old).recovery, null);
+});
 test('runSync: a nap older than the window does not replace a stored night', async () => {
   const s = freshStore();
   const old = addDays(todayISO(), -6);

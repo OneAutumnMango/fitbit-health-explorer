@@ -177,11 +177,13 @@ function resumeFrom(newest, mark, yesterday) {
 
 // Fetch new samples up to `now`, in chunks of at most a day, each stored before
 // the next is fetched. Once per local day, go back to the start of two days ago.
-// Returns true when that daily re-fetch was due and every type either succeeded
-// or is permanently refused.
+// `refreshed` is true when that daily re-fetch was due and every type either
+// succeeded or is permanently refused. `hrFrom` is the oldest heart-rate minute
+// stored, or null.
 async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
   const refresh = store.getSyncState().intradayRefreshed !== today;
   const startOf = (daysAgo) => Date.parse(dayBounds(addDays(today, -daysAgo), timeZone)[0]);
+  let hrFrom = null;
   for (const [fetcher, upsert, kind, name] of INTRADAY) {
     const mark = store.getSyncState().intradayMarks?.[kind];
     let start = resumeFrom(store.newestSample(kind), mark, startOf(1));
@@ -191,7 +193,11 @@ async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
       for (let from = start; from < now.getTime(); from += DAY) {
         const to = Math.min(from + DAY, now.getTime());
         const upTo = new Date(to).toISOString();
-        store[upsert](await fetchers[fetcher](new Date(from).toISOString(), upTo));
+        const rows = await fetchers[fetcher](new Date(from).toISOString(), upTo);
+        store[upsert](rows);
+        if (kind === 'hr') {
+          for (const { minute } of rows) if (!hrFrom || minute < hrFrom) hrFrom = minute;
+        }
         const marks = store.getSyncState().intradayMarks || {};
         // A re-fetch begins in the past: the mark never moves backwards.
         if (!(marks[kind] >= upTo)) store.setSyncState({ intradayMarks: { ...marks, [kind]: upTo } });
@@ -199,7 +205,7 @@ async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
     });
   }
   const names = INTRADAY.map(([, , , name]) => name);
-  return refresh && errors.filter((e) => names.includes(e.name)).every(isPermanent);
+  return { refreshed: refresh && errors.filter((e) => names.includes(e.name)).every(isPermanent), hrFrom };
 }
 
 // Fetch the sync window, persist it and rescore. `timeZone` overrides the
@@ -217,19 +223,20 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
     throw new Error(`Could not fetch any data: ${results[0]?.[1].error || 'empty response'}`);
   }
 
+  const before = store.getSettings();
   const dates = storeDashboard(store, dash, { timeZone: zone, from: fetchStart });
 
-  if (fetchedZone) store.setSetting('timeZone', fetchedZone);
+  store.setSetting('timeZone', zone);
   if (dash.profile && !dash.profile.error) store.setSetting('profile', dash.profile);
   if (dash.exercise && !dash.exercise.error) store.setSetting('lastExercise', dash.exercise);
   const device = firstDevice(dash);
   if (device) store.setSetting('device', device);
 
-  let refreshed = false;
+  let intraday = { refreshed: false, hrFrom: null };
   if (health.createFetchers) {
     const fetchers = health.createFetchers(accessToken);
     await syncExtras({ store, fetchers, from: fetchStart, today, errors });
-    refreshed = await syncIntraday({ store, fetchers, timeZone: zone, today, now, errors });
+    intraday = await syncIntraday({ store, fetchers, timeZone: zone, today, now, errors });
   }
 
   // An incomplete run keeps lastSyncedDate, so the window is fetched again. A
@@ -237,9 +244,24 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   store.setSyncState({
     lastSyncAt: new Date().toISOString(),
     ...(errors.every(isPermanent) ? { lastSyncedDate: today } : {}),
-    ...(refreshed ? { intradayRefreshed: today } : {}),
+    ...(intraday.refreshed ? { intradayRefreshed: today } : {}),
   });
-  scoring.recomputeAll(store);
+
+  // A new zone or age changes every day's inputs; otherwise only the days from
+  // the oldest one written, and those that look back on them.
+  const settings = store.getSettings();
+  const changed = (before.timeZone && before.timeZone !== zone)
+    || (settings.profile?.age !== before.profile?.age);
+  if (changed) scoring.recomputeAll(store);
+  else {
+    const oldest = [
+      fetchStart,
+      ...dates,
+      ...(dash.sleep?.sessions || []).filter((s) => s.end).map((s) => localDate(s.end, zone)),
+      ...(intraday.hrFrom ? [localDate(`${intraday.hrFrom}Z`, zone)] : []),
+    ].sort()[0];
+    scoring.recomputeRange(store, oldest, addDays(today, scoring.SCORE_REACH_DAYS));
+  }
 
   return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }

@@ -104,7 +104,7 @@ async function intradayDay({ store, accessToken, health, zone, now, name, date }
 // Scores look back over earlier days, so new data for [from, last] can change
 // them only up to that many days later.
 function rescore(store, from, last) {
-  const reach = Math.max(60, store.getSetting('baselineWindowDays') || 0);
+  const reach = Math.max(scoring.SCORE_REACH_DAYS, store.getSetting('baselineWindowDays') || 0);
   scoring.recomputeRange(store, from, addDays(last, reach));
 }
 
@@ -135,6 +135,8 @@ async function backfillStep({
     } else {
       from = addDays(cursor, -1);
       accepted = await intradayDay({ ...context, name, date: from });
+      // A day's heart rate feeds only that day's load.
+      if (accepted && name === 'hr') scoring.recomputeRange(store, from, from);
     }
   } catch (error) {
     // The saved cursor stays, so the same dates are fetched again later.

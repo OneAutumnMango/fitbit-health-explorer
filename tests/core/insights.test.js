@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const { DataStore } = require('../../src/store/db');
 const { addDays } = require('../../src/core/baselines');
-const { buildDashboardFromStore, refreshCachedScoresIfNeeded, getCachedInsights, getTrends } = require('../../src/core/insights');
+const { buildDashboardFromStore, getCachedInsights, getTrends } = require('../../src/core/insights');
 
 function freshStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-cache-'));
@@ -66,15 +66,11 @@ test('buildDashboardFromStore respects day window', () => {
   assert.ok(d.recovery.restingHeartRate.series.length <= 3);
 });
 
-test('refreshCachedScoresIfNeeded computes missing cached scores including bio age', () => {
+test('reading never computes scores', () => {
   const s = freshStore();
   seed(s);
+  assert.deepEqual(getCachedInsights(s).scores, { date: null, today: null, series: [] });
   assert.equal(s.getScoresRange().length, 0);
-  const recomputed = refreshCachedScoresIfNeeded(s);
-  assert.ok(recomputed > 0);
-  const latest = s.getScores('2026-06-22');
-  assert.ok(latest && latest.bioAge != null);
-  assert.ok(latest.detail && latest.detail.bioAge);
 });
 
 test('getCachedInsights and getTrends read the given store', () => {

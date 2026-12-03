@@ -1,5 +1,4 @@
 // insights.js — read-only view payloads built from the local store.
-const scoring = require('./scoring');
 const { addDays } = require('./baselines');
 
 // Trend series for the last `days` stored days.
@@ -80,22 +79,8 @@ function cachedScores(store, days) {
   };
 }
 
-// Ensure cached score fields stay in sync with local metrics/history changes.
-function refreshCachedScoresIfNeeded(store) {
-  const metrics = store.getAllMetrics();
-  if (!metrics.length) return 0;
-  const scores = store.getScoresRange();
-  const latestDate = metrics[metrics.length - 1].date;
-  const latestScore = store.getScores(latestDate);
-  const countMismatch = scores.length !== metrics.length;
-  const missingBioAge = !latestScore || latestScore.bioAge == null || !latestScore.detail || !latestScore.detail.bioAge;
-  if (countMismatch || missingBioAge) return scoring.recomputeAll(store);
-  return 0;
-}
-
 // Assemble the full insights payload purely from the local store (no network).
 function assembleFromStore(store, days) {
-  refreshCachedScoresIfNeeded(store);
   const dashboard = buildDashboardFromStore(store, days);
   if (!dashboard) return null;
   return {
@@ -114,5 +99,5 @@ function getCachedInsights(store, { days = 30 } = {}) {
 }
 
 module.exports = {
-  getTrends, getCachedInsights, buildDashboardFromStore, refreshCachedScoresIfNeeded, assembleFromStore,
+  getTrends, getCachedInsights, buildDashboardFromStore, assembleFromStore,
 };

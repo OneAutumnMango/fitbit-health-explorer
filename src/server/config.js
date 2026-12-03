@@ -1,5 +1,5 @@
 // config.js — environment parsing. An empty string counts as unset.
-const STATIC_PATHS = ['/', '/index.html', '/styles.css', '/renderer.js', '/api.js'];
+const STATIC_PATHS = ['/', '/index.html', '/styles.css', '/renderer.js', '/api.js', '/info-content.js'];
 
 function parseRedirect(value) {
   let url;

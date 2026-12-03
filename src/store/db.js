@@ -8,7 +8,13 @@ const { localDate } = require('../core/dates');
 
 const DEFAULT_SETTINGS = {
   baselineWindowDays: 30,
-  maxHeartRate: null, // null => derive from age (220 - age)
+  // User settings (GET/PUT /api/settings); null means not answered.
+  sex: null,
+  waistCm: null,
+  paFrequency: null,
+  paDuration: null,
+  paIntensity: null,
+  maxHeartRate: null, // null => derive from age
   sleepNeedBaseMinutes: 480,
   scoreWeights: {
     recovery: { hrv: 0.5, restingHr: 0.25, sleep: 0.15, respiratoryRate: 0.1 },
@@ -195,6 +201,13 @@ class DataStore {
   newestSample(kind) {
     const { table, key } = SAMPLES[kind];
     return this.db.prepare(`SELECT MAX(${key}) AS newest FROM ${table}`).get().newest;
+  }
+
+  // First and last heart-rate minute, or null if there are none.
+  hrSpan() {
+    const { first, last } = this.db.prepare(
+      'SELECT MIN(minute) AS first, MAX(minute) AS last FROM intraday_hr').get();
+    return first ? { first, last } : null;
   }
 
   // ---- sleep sessions ----

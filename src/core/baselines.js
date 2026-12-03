@@ -61,6 +61,8 @@ function computeBaselines(store, { asOfDate, windowDays } = {}) {
 
   const metrics = {};
   for (const m of BASELINE_METRICS) metrics[m] = baselineFor(records, m);
+  // HRV is compared on a log scale.
+  metrics.lnHrv = stats(records.map((r) => (r.hrv > 0 ? Math.log(r.hrv) : null)));
   return { asOfDate, windowDays, start, end, n: records.length, metrics };
 }
 

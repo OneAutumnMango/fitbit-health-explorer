@@ -168,12 +168,25 @@ test('the daily stream is refused only when every type in it is', async () => {
 
 test('rescores only the days a chunk can affect', async () => {
   const s = freshStore();
-  // The chunk ends 2026-06-22, so it can affect scores up to 60 days later.
+  // The chunk ends 2026-06-22, so it can affect scores up to 66 days later.
   for (const date of ['2026-04-20', '2026-06-01', '2026-08-30']) s.upsertDailyMetric(date, { steps: 100 });
   await step(s, fakeHealth());
   assert.equal(s.getScores('2026-04-20'), null);
   assert.ok(s.getScores('2026-06-01'));
   assert.equal(s.getScores('2026-08-30'), null);
+});
+
+test('a backfilled day of heart rate is rescored', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  await step(s, h); // daily
+  const before = s.getScores('2026-06-22');
+  const rows = [{ minute: '2026-06-22T10:00', avg: 100, min: 100, max: 100, n: 1 }];
+  const fetchers = h.createFetchers;
+  h.createFetchers = (token) => ({ ...fetchers(token), heartRate: async () => rows });
+  await step(s, h); // hr
+  assert.equal(before?.detail.load.minutes ?? 0, 0);
+  assert.equal(s.getScores('2026-06-22').detail.load.minutes, 1);
 });
 
 const at = (hours) => ({ now: new Date(NOW.getTime() + hours * 3600000) });

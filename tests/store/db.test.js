@@ -42,7 +42,7 @@ test('bulk upsert + range query sorted ascending', () => {
 
 test('saves and reads scores', () => {
   const s = freshStore();
-  s.saveScores('2026-06-22', { recovery: 72, strain: 8.4 });
+  s.saveScores('2026-06-22', { recovery: 72, load: 8.4 });
   assert.equal(s.getScores('2026-06-22').recovery, 72);
 });
 

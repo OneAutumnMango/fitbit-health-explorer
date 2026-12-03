@@ -12,14 +12,29 @@ const health = require('../google/health-client');
 const { runSync } = require('../sync/sync');
 const { backfillStep, backfillProgress, backfillTarget } = require('../sync/backfill');
 const { localDate } = require('../core/dates');
+const { recomputeAll, ensureScoreVersion } = require('../core/scoring');
 const { getCachedInsights, getTrends } = require('../core/insights');
 
 const MAX_BODY_BYTES = 10 * 1024;
+// The user settings and the values each accepts.
+const numberIn = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
+const oneOf = (...values) => (v) => v === null || values.includes(v);
+const orNull = (check) => (v) => v === null || check(v);
+const SETTINGS = {
+  sex: oneOf('male', 'female'),
+  waistCm: orNull(numberIn(40, 200)),
+  paFrequency: oneOf(0, 1, 2, 3),
+  paDuration: oneOf(1, 1.5),
+  paIntensity: oneOf(0, 5, 10),
+  maxHeartRate: orNull(numberIn(100, 230)),
+  sleepNeedBaseMinutes: numberIn(240, 720),
+};
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html']],
   ['/styles.css', ['styles.css', 'text/css']],
   ['/renderer.js', ['renderer.js', 'text/javascript']],
   ['/api.js', ['api.js', 'text/javascript']],
+  ['/info-content.js', ['info-content.js', 'text/javascript']],
 ]);
 
 function send(res, status, type, body, headers = {}) {
@@ -63,7 +78,25 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     };
   }
 
+  function userSettings() {
+    const all = store.getSettings();
+    return Object.fromEntries(Object.keys(SETTINGS).map((key) => [key, all[key]]));
+  }
+
+  // All or nothing. Scores depend on every setting, so all are recomputed.
+  function saveSettings(body) {
+    if (typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Settings must be an object');
+    for (const [key, value] of Object.entries(body)) {
+      if (!Object.hasOwn(SETTINGS, key)) throw httpError(400, `Unknown setting: ${key}`);
+      if (!SETTINGS[key](value)) throw httpError(400, `Invalid value for ${key}`);
+    }
+    store.updateSettings(body);
+    recomputeAll(store);
+    return userSettings();
+  }
+
   const gets = {
+    '/api/settings': userSettings,
     '/api/status': () => {
       const state = scheduler.status();
       const { running, lastError, lastFailed } = state;
@@ -100,6 +133,8 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     },
   };
 
+  const puts = { '/api/settings': saveSettings };
+
   async function callback(res, query) {
     try {
       await auth.handleCallback({ code: query.get('code'), state: query.get('state') });
@@ -124,10 +159,11 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
         if (fs.existsSync(full)) return send(res, 200, file[1], fs.readFileSync(full));
       }
     }
-    if (req.method === 'POST' && Object.hasOwn(posts, pathname)) {
+    const writes = { POST: posts, PUT: puts }[req.method];
+    if (writes && Object.hasOwn(writes, pathname)) {
       const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (type !== 'application/json') return fail(res, 415, 'Content-Type must be application/json');
-      return json(res, 200, await posts[pathname](await readJson(req)));
+      return json(res, 200, await writes[pathname](await readJson(req)));
     }
     return fail(res, 404, 'Not found');
   }
@@ -147,6 +183,7 @@ function main() {
   catch (e) { console.error(e.message); process.exit(1); }
 
   const store = getStore({ dir: config.dataDir });
+  if (ensureScoreVersion(store)) console.log('Scores recomputed with the current formulas');
   const auth = createAuth({
     dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
   });

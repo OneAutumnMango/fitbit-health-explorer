@@ -81,7 +81,8 @@ test('status, insights and trends', async (t) => {
   });
   assert.deepEqual((await req('/api/insights')).json(), { success: true, data: null });
   store.upsertDailyMetric('2026-06-22', { hrv: 50 });
-  assert.equal((await req('/api/insights?days=7')).json().data.scores.date, '2026-06-22');
+  // Reading never computes scores.
+  assert.equal((await req('/api/insights?days=7')).json().data.scores.date, null);
   const days = async (q) => (await req(`/api/trends${q}`)).json().data.range.days;
   assert.equal(await days('?days=abc'), 30);
   assert.equal(await days('?days=0'), 30);
@@ -158,4 +159,51 @@ test('status reports backfill and the tracker', async (t) => {
   const status = (await req('/api/status')).json();
   assert.deepEqual(status.backfill, { done: false, oldest: null, target: '2020-03-04', running: true, error: 'boom' });
   assert.deepEqual(status.tracker, { name: 'Charge 6', batteryLevel: 80 });
+});
+
+const DEFAULTS = {
+  sex: null, waistCm: null, paFrequency: null, paDuration: null, paIntensity: null,
+  maxHeartRate: null, sleepNeedBaseMinutes: 480,
+};
+const putter = (req) => (body, type = 'application/json') =>
+  req('/api/settings', { method: 'PUT', headers: type ? { 'Content-Type': type } : {}, body });
+
+test('settings are read, saved and rescore everything', async (t) => {
+  const { req, store } = await start(t);
+  const put = putter(req);
+  store.upsertDailyMetric('2026-06-22', { restingHr: 60, sleepAsleepMin: 400 });
+  assert.deepEqual((await req('/api/settings')).json(), DEFAULTS);
+  const patch = { sex: 'female', waistCm: 80, paFrequency: 0, paDuration: 1, paIntensity: 10, maxHeartRate: 190, sleepNeedBaseMinutes: 400 };
+  const r = await put(JSON.stringify(patch));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json(), patch);
+  assert.deepEqual((await req('/api/settings')).json(), patch);
+  assert.equal(store.getScores('2026-06-22').sleep, 100);
+  assert.deepEqual((await put('{"sex":null,"waistCm":null}')).json(), { ...patch, sex: null, waistCm: null });
+});
+
+test('bad settings are rejected and nothing is saved', async (t) => {
+  const { req, store } = await start(t);
+  const put = putter(req);
+  const bad = [
+    { sex: 'other' }, { waistCm: 39 }, { waistCm: 201 }, { waistCm: '80' }, { paFrequency: 4 }, { paDuration: 2 },
+    { paIntensity: 1 }, { maxHeartRate: 99 }, { maxHeartRate: 231 }, { sleepNeedBaseMinutes: 239 },
+    { sleepNeedBaseMinutes: 721 }, { sleepNeedBaseMinutes: null }, { profile: {} }, { constructor: 1 }, [], 5, 'x',
+  ];
+  for (const value of bad) {
+    const body = Array.isArray(value) || typeof value !== 'object' ? value : { sex: 'male', ...value };
+    assert.equal((await put(JSON.stringify(body))).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await put('{nope')).status, 400);
+  assert.equal((await put('{"sex":"male"}', 'text/plain')).status, 415);
+  assert.equal((await put(JSON.stringify({ sex: 'x'.repeat(11000) }))).status, 413);
+  assert.deepEqual((await req('/api/settings')).json(), DEFAULTS);
+  assert.equal(store.getSetting('profile'), undefined);
+});
+
+test('serves the info content', async (t) => {
+  const { req } = await start(t);
+  const r = await req('/info-content.js');
+  assert.equal(r.status, 200);
+  assert.match(r.headers['content-type'], /javascript/);
 });
