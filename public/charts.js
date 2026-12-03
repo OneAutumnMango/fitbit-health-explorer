@@ -1,0 +1,571 @@
+// charts.js — shared helpers for the shell and the tabs: formatters, the tab
+// registry, DOM builders and hand-drawn SVG charts. Colours come from CSS
+// classes, so a theme change needs no redraw. The pure helpers are also loaded
+// by the tests (module.exports).
+(function () {
+  // ---------- formatters ----------
+  const asDate = (iso) => new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
+  function fmtDate(iso) {
+    return iso ? asDate(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—';
+  }
+  function fmtDateYear(iso) {
+    return iso ? asDate(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  }
+  function fmtClock(iso) {
+    return iso == null ? '—' : new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+  function fmtDuration(min) {
+    if (min == null) return '—';
+    const total = Math.round(min);
+    const hours = Math.floor(total / 60), m = total % 60;
+    return hours ? `${hours}h ${m}m` : `${m}m`;
+  }
+  function fmtNum(v) {
+    if (v == null || !Number.isFinite(v)) return '—';
+    if (Math.abs(v) >= 1000) return Math.round(v).toLocaleString();
+    if (Math.abs(v) >= 100) return String(Math.round(v));
+    return String(Math.round(v * 10) / 10);
+  }
+  const titleCase = (s) => (s || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+  function relativeTime(iso, now = Date.now()) {
+    if (!iso) return 'never';
+    const secs = Math.round((now - Date.parse(iso)) / 1000);
+    if (secs < 45) return 'just now';
+    if (secs < 90) return '1 min ago';
+    if (secs < 3600) return `${Math.round(secs / 60)} min ago`;
+    if (secs < 5400) return '1 hour ago';
+    if (secs < 86400) return `${Math.round(secs / 3600)} hours ago`;
+    const days = Math.round(secs / 86400);
+    return days === 1 ? '1 day ago' : `${days} days ago`;
+  }
+
+  // ---------- scales and series ----------
+  // Round tick values that cover [min, max], about `count` steps.
+  function niceTicks(min, max, count = 4) {
+    if (min === max) { min -= 1; max += 1; }
+    const raw = (max - min) / count;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = power * [1, 2, 2.5, 5, 10].find((m) => m * power >= raw - 1e-12);
+    const ticks = [];
+    const last = Math.ceil(max / step - 1e-9);
+    for (let i = Math.floor(min / step + 1e-9); i <= last; i++) ticks.push(Number((i * step).toPrecision(12)));
+    return ticks;
+  }
+
+  function datesBetween(from, to) {
+    const dates = [];
+    for (let t = Date.parse(from); t <= Date.parse(to); t += 86400000) dates.push(new Date(t).toISOString().slice(0, 10));
+    return dates;
+  }
+
+  // One point per calendar date between the first and last row, so that missing
+  // days show as gaps.
+  function calendarSeries(rows, pick) {
+    if (!rows.length) return [];
+    const byDate = new Map(rows.map((r) => [r.date, pick(r)]));
+    const sorted = [...byDate.keys()].sort();
+    return datesBetween(sorted[0], sorted.at(-1)).map((date) => ({ date, value: byDate.get(date) ?? null }));
+  }
+
+  // Up to `count` indexes of 0..n-1, evenly spread, with both ends.
+  function labelIndexes(n, count) {
+    if (n <= count) return Array.from({ length: Math.max(0, n) }, (_, i) => i);
+    return Array.from({ length: count }, (_, i) => Math.round((i * (n - 1)) / (count - 1)));
+  }
+
+  // Index groups of consecutive known values.
+  function runs(values) {
+    const found = [];
+    let current = null;
+    values.forEach((v, i) => {
+      if (!Number.isFinite(v)) { current = null; return; }
+      if (!current) found.push(current = []);
+      current.push(i);
+    });
+    return found;
+  }
+
+  // [{type, startMin, endMin}] of one night. Without reported segments the order
+  // is estimated from the stage totals.
+  function sleepSegments(s) {
+    const ms = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
+    if (s?.stageTimeline?.length) {
+      const startMs = ms(s.start), endMs = ms(s.end);
+      let cursor = 0;
+      const out = [];
+      for (const seg of s.stageTimeline) {
+        const mins = Number(seg.minutes || 0);
+        if (!seg.type || mins <= 0) continue;
+        let startMin = cursor, endMin = cursor + mins;
+        if (startMs != null && ms(seg.start) != null) startMin = (ms(seg.start) - startMs) / 60000;
+        if (startMs != null && ms(seg.end) != null) endMin = (ms(seg.end) - startMs) / 60000;
+        if (endMin <= startMin) endMin = startMin + mins;
+        cursor = endMin;
+        out.push({ type: seg.type, startMin: Math.max(0, startMin), endMin: Math.max(0, endMin) });
+      }
+      out.sort((a, b) => a.startMin - b.startMin);
+      const total = s.durationMin
+        || (startMs != null && endMs != null ? Math.max(1, Math.round((endMs - startMs) / 60000)) : 0);
+      return out.filter((x) => x.endMin > x.startMin && (!total || x.startMin < total))
+        .map((x) => ({ ...x, endMin: total ? Math.min(x.endMin, total) : x.endMin }));
+    }
+    const total = s?.durationMin || 0;
+    if (!s?.stages || total <= 0) return [];
+    // A typical sleep cycle, repeated.
+    const remain = { LIGHT: 0, DEEP: 0, REM: 0, AWAKE: 0, ...s.stages };
+    const out = [];
+    let cursor = 0;
+    const add = (type, mins) => {
+      mins = Math.min(mins, total - cursor);
+      if (mins <= 0) return;
+      remain[type] -= mins;
+      out.push({ type, startMin: cursor, endMin: cursor + mins });
+      cursor += mins;
+    };
+    const cycles = 5;
+    for (let c = 0; c < cycles; c++) {
+      for (const type of ['LIGHT', 'DEEP', 'LIGHT', 'REM', 'AWAKE']) {
+        add(type, Math.min(remain[type], Math.ceil((s.stages[type] || 0) / cycles)));
+      }
+    }
+    for (const type of ['LIGHT', 'DEEP', 'REM', 'AWAKE']) add(type, remain[type]);
+    return out;
+  }
+
+  function pageInfo(total, limit, offset) {
+    const at = total ? Math.min(offset, Math.floor((total - 1) / limit) * limit) : 0;
+    return {
+      offset: at, from: total ? at + 1 : 0, to: Math.min(total, at + limit),
+      prev: at > 0, next: at + limit < total,
+    };
+  }
+
+  // ---------- header texts ----------
+  function backfillText(b) {
+    if (!b || b.done) return null;
+    const reached = b.oldest ? `back to ${fmtDateYear(b.oldest)}, ` : '';
+    const target = b.target ? `aiming for ${fmtDateYear(b.target)}` : 'older days still to come';
+    if (b.error) return `History fetch paused: ${reached}${target}. ${b.error}`;
+    return `${b.running ? 'Fetching history' : 'History still to fetch'}: ${reached}${target}`;
+  }
+
+  function trackerText(t, now = Date.now()) {
+    if (!t) return null;
+    const battery = t.batteryLevel != null ? `battery ${t.batteryLevel}%`
+      : t.batteryStatus ? `battery ${String(t.batteryStatus).toLowerCase()}` : null;
+    return [t.name || 'Tracker', battery, t.lastSyncTime && `synced with phone ${relativeTime(t.lastSyncTime, now)}`]
+      .filter(Boolean).join(' · ');
+  }
+
+  // The device's own result, never interpreted.
+  function noticeText(notice) {
+    if (!notice) return null;
+    if (notice.type === 'ecg') {
+      const result = String(notice.result || '').replace(/_/g, ' ').toLowerCase();
+      return `ECG on ${fmtDate(notice.start)} reported by the device as: ${result}.`;
+    }
+    return `Your device sent an irregular rhythm notification on ${fmtDate(notice.start)}.`;
+  }
+
+  // ---------- tabs ----------
+  const TABS = [
+    ['home', 'Home'], ['sleep', 'Sleep'], ['rhythm', 'Heart rhythm'], ['recovery', 'Recovery'],
+    ['training', 'Training'], ['activity', 'Activity'], ['day', 'Day'], ['body', 'Body'], ['info', 'Info'],
+  ].map(([id, label]) => ({ id, label }));
+  const known = new Set(TABS.map((t) => t.id));
+  const registry = new Map();
+
+  const tabFromHash = (hash) => (known.has(String(hash).slice(1)) ? String(hash).slice(1) : 'home');
+
+  // A tab file calls this once: { load?(api, {days}) -> data,
+  // render(root, data, ctx), offline? (usable without a connection) }.
+  // ctx = { days, api, openInfo(key), openSettings() }.
+  function registerTab(id, definition) {
+    if (!known.has(id)) throw new Error(`Unknown tab: ${id}`);
+    registry.set(id, definition);
+  }
+  const getTab = (id) => registry.get(id);
+
+  // The data of an API reply, or an Error with its message.
+  async function ok(reply) {
+    const res = await reply;
+    if (res.success === false) throw new Error(res.message || 'Request failed');
+    return res.data;
+  }
+
+  // ---------- DOM ----------
+  function h(tag, opts = {}, children = []) {
+    const el = document.createElement(tag);
+    for (const [key, value] of Object.entries(opts)) {
+      if (value == null || value === false) continue;
+      if (key === 'class') el.className = value;
+      else if (key === 'text') el.textContent = value;
+      else el.setAttribute(key, value === true ? '' : value);
+    }
+    for (const child of children) if (child != null && child !== false) el.append(child);
+    return el;
+  }
+
+  function svg(tag, attrs = {}, children = []) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value == null) continue;
+      if (key === 'text') el.textContent = value;
+      else el.setAttribute(key, value);
+    }
+    for (const child of children) if (child) el.append(child);
+    return el;
+  }
+
+  const section = (title) => h('h2', { class: 'section-title', text: title });
+
+  function card(title, { sub, wide, extra } = {}) {
+    return h('section', { class: 'card' + (wide ? ' wide' : '') }, [
+      title && h('div', { class: 'card-head' }, [h('h3', { class: 'label', text: title }), extra]),
+      sub && h('p', { class: 'sub', text: sub }),
+    ]);
+  }
+
+  function emptyState(title, text, { icon = '○', big = false } = {}) {
+    return h('div', { class: 'empty-state' + (big ? ' big' : '') }, [
+      h('span', { class: 'empty-icon', text: icon, 'aria-hidden': 'true' }),
+      h('strong', { text: title }),
+      text && h('p', { text }),
+    ]);
+  }
+
+  // A card that says there is no data.
+  function emptyCard(title, text, opts) {
+    const el = card(title, opts);
+    el.append(emptyState('No data yet', text));
+    return el;
+  }
+
+  function stat(label, value, unit, sub) {
+    return h('div', { class: 'stat' }, [
+      h('span', { class: 'stat-label', text: label }),
+      h('b', { text: value }, [unit && value !== '—' ? h('span', { class: 'unit', text: ' ' + unit }) : null]),
+      sub && h('span', { class: 'stat-label', text: sub }),
+    ]);
+  }
+  const stats = (items) => h('div', { class: 'stats' }, items.filter(Boolean));
+
+  function table(headers, rows, caption) {
+    return h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': caption }, [
+      h('table', {}, [
+        h('caption', { class: 'visually-hidden', text: caption }),
+        h('thead', {}, [h('tr', {}, headers.map((t) => h('th', { scope: 'col', text: t })))]),
+        h('tbody', {}, rows.map((row) => h('tr', {}, row.map((cell) => h('td', { text: cell }))))),
+      ]),
+    ]);
+  }
+
+  // The values behind a chart, built only when opened.
+  function dataTable(headers, rows, caption) {
+    const details = h('details', { class: 'chart-data' }, [h('summary', { text: 'Show values' })]);
+    details.addEventListener('toggle', () => {
+      if (details.open && details.childElementCount === 1) details.append(table(headers, rows(), caption));
+    });
+    return details;
+  }
+
+  // ---------- charts ----------
+  // Draw at the real width, so that text stays readable on narrow screens.
+  function responsive(draw, className = 'chart') {
+    const box = h('div', { class: className });
+    let width = 0;
+    new ResizeObserver(() => {
+      const next = Math.floor(box.clientWidth);
+      if (!next || next === width) return;
+      width = next;
+      box.replaceChildren(...[draw(width)].flat());
+    }).observe(box);
+    return box;
+  }
+
+  let patternCount = 0;
+  // Fill patterns, so that series differ by more than colour.
+  const PATTERNS = {
+    dots: () => [svg('circle', { cx: 2, cy: 2, r: 1.4, class: 'pattern-mark' })],
+    diagonal: () => [svg('path', { d: 'M-1 7L7 -1M-1 1L1 -1M5 7L7 5', class: 'pattern-line' })],
+    lines: () => [svg('path', { d: 'M0 3H6', class: 'pattern-line' })],
+  };
+  function filled(attrs, cls, pattern) {
+    if (!pattern) return [svg('rect', { ...attrs, class: cls })];
+    const id = `pattern-${++patternCount}`;
+    return [
+      svg('pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, PATTERNS[pattern]()),
+      svg('rect', { ...attrs, class: cls }),
+      svg('rect', { ...attrs, fill: `url(#${id})` }),
+    ];
+  }
+
+  // items: [{name, cls, kind: 'line'|'dash'|'dot'|'box'|'band', pattern}]
+  function legend(items) {
+    return h('ul', { class: 'legend' }, items.map((item) => {
+      const mark = svg('svg', { width: 18, height: 12, 'aria-hidden': 'true', focusable: 'false' });
+      if (item.kind === 'box') mark.append(...filled({ x: 3, y: 0, width: 12, height: 12, rx: 2 }, item.cls, item.pattern));
+      else if (item.kind === 'band') mark.append(svg('rect', { x: 0, y: 1, width: 18, height: 10, class: 'chart-band' }));
+      else if (item.kind === 'dot') mark.append(svg('circle', { cx: 9, cy: 6, r: 3, class: 'chart-dot ' + item.cls }));
+      else mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: `chart-line ${item.cls}${item.kind === 'dash' ? ' dashed' : ''}` }));
+      return h('li', {}, [mark, h('span', { text: item.name })]);
+    }));
+  }
+
+  // The frame shared by the charts: y gridlines and labels, x labels.
+  function frame(width, { height, ticks, xLabels, xTitle, yFormat, label }) {
+    const left = 44, right = 12, top = 8, bottom = 38;
+    const plotW = Math.max(10, width - left - right), plotH = height - top - bottom;
+    const root = svg('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': label });
+    const lo = ticks[0], hi = ticks.at(-1);
+    const y = (v) => top + (1 - (v - lo) / (hi - lo)) * plotH;
+    for (const t of ticks) {
+      root.append(
+        svg('line', { x1: left, x2: left + plotW, y1: y(t), y2: y(t), class: 'chart-grid' }),
+        svg('text', { x: left - 6, y: y(t) + 3.5, 'text-anchor': 'end', class: 'chart-label', text: yFormat(t) }),
+      );
+    }
+    for (const { at, text, anchor } of xLabels(plotW)) {
+      root.append(svg('text', { x: left + at, y: height - 21, 'text-anchor': anchor, class: 'chart-label', text }));
+    }
+    root.append(svg('text', { x: left + plotW / 2, y: height - 4, 'text-anchor': 'middle', class: 'chart-label axis-title', text: xTitle }));
+    return { root, left, top, plotW, plotH, y };
+  }
+
+  const anchorFor = (i, n) => (n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle');
+
+  function summaryOf(title, unit, series) {
+    const parts = series.map((s) => {
+      const values = s.values.filter(Number.isFinite);
+      return values.length
+        ? `${s.name}: ${values.length} values from ${fmtNum(Math.min(...values))} to ${fmtNum(Math.max(...values))}`
+        : `${s.name}: no values`;
+    });
+    return `${title}${unit ? ` (${unit})` : ''}. ${parts.join('; ')}.`;
+  }
+
+  function figure({ unit, items, plot, headers, rows, title }) {
+    return h('figure', { class: 'figure' }, [
+      h('figcaption', { class: 'chart-unit', text: unit ? `${title} (${unit})` : title }),
+      items.length > 0 && legend(items),
+      plot,
+      dataTable(headers, rows, `${title} values`),
+    ]);
+  }
+
+  // x: dates 'YYYY-MM-DD', or instants in ms with `time: true`.
+  // series: [{name, values, cls, dash, dots (dots only), pointsOnly}]
+  // band: {name, low: [], high: []}
+  function lineChart({ title, unit = '', x, series, band, time = false, height = 220, yFormat = fmtNum }) {
+    const all = [...series.flatMap((s) => s.values), ...(band ? [...band.low, ...band.high] : [])]
+      .filter(Number.isFinite);
+    if (!all.length) return emptyState('No data yet', `There are no ${title.toLowerCase()} values in this range.`);
+    const ticks = niceTicks(Math.min(...all), Math.max(...all), 4);
+    const xText = time ? fmtClock : fmtDate;
+    const format = time ? (t) => fmtClock(t) : (t) => t;
+
+    const draw = (width) => {
+      const at = (i, plotW) => {
+        if (x.length === 1) return plotW / 2;
+        return time ? ((x[i] - x[0]) / (x.at(-1) - x[0] || 1)) * plotW : (i / (x.length - 1)) * plotW;
+      };
+      const f = frame(width, {
+        height, ticks, yFormat, xTitle: time ? 'Time' : 'Date', label: summaryOf(title, unit, series),
+        xLabels: (plotW) => {
+          const picked = labelIndexes(x.length, width < 420 ? 3 : 5);
+          return picked.map((i, n) => ({ at: at(i, plotW), text: xText(x[i]), anchor: anchorFor(n, picked.length) }));
+        },
+      });
+      const px = (i) => f.left + at(i, f.plotW);
+      if (band) {
+        for (const run of runs(band.low.map((v, i) => (Number.isFinite(band.high[i]) ? v : null)))) {
+          // A single day still shows as a short strip.
+          const ends = run.length > 1 ? run.map((i) => [px(i), i]) : [[px(run[0]) - 3, run[0]], [px(run[0]) + 3, run[0]]];
+          const upper = ends.map(([xx, i]) => `${xx},${f.y(band.high[i])}`);
+          const lower = ends.map(([xx, i]) => `${xx},${f.y(band.low[i])}`).reverse();
+          f.root.append(svg('polygon', { points: [...upper, ...lower].join(' '), class: 'chart-band' }));
+        }
+      }
+      for (const s of series) {
+        const grouped = runs(s.values);
+        const dense = x.length > 60;
+        for (const run of grouped) {
+          if (!s.pointsOnly && run.length > 1) {
+            f.root.append(svg('path', {
+              d: run.map((i, n) => `${n ? 'L' : 'M'}${px(i).toFixed(1)} ${f.y(s.values[i]).toFixed(1)}`).join(''),
+              class: `chart-line ${s.cls}${s.dash ? ' dashed' : ''}`,
+            }));
+          }
+          // Dots for point series, short ranges and values with no neighbour.
+          if (s.pointsOnly || run.length === 1 || (!dense && !s.dash)) {
+            for (const i of run) {
+              f.root.append(svg('circle', { cx: px(i), cy: f.y(s.values[i]), r: dense ? 1.8 : 3, class: 'chart-dot ' + s.cls }, [
+                svg('title', { text: `${format(x[i])}: ${fmtNum(s.values[i])} ${unit}` }),
+              ]));
+            }
+          }
+        }
+      }
+      return f.root;
+    };
+
+    const items = series.length > 1 || band
+      ? series.map((s) => ({ name: s.name, cls: s.cls, kind: s.pointsOnly ? 'dot' : s.dash ? 'dash' : 'line' })) : [];
+    if (band) items.push({ name: band.name, kind: 'band' });
+    const rows = () => x.map((value, i) => [
+      time ? fmtClock(value) : fmtDateYear(value),
+      ...series.map((s) => fmtNum(s.values[i])),
+      ...(band ? [Number.isFinite(band.low[i]) ? `${fmtNum(band.low[i])}–${fmtNum(band.high[i])}` : '—'] : []),
+    ]).filter((row) => row.slice(1).some((cell) => cell !== '—')).reverse();
+    return figure({
+      title, unit, items, rows, plot: responsive(draw),
+      headers: [time ? 'Time' : 'Date', ...series.map((s) => s.name), ...(band ? [band.name] : [])],
+    });
+  }
+
+  // Bars per date, stacked bottom to top in the order of `series`.
+  // series: [{name, values, cls, pattern}]
+  function barChart({ title, unit = '', x, series, height = 220, yFormat = fmtNum, valueFormat = fmtNum }) {
+    const totals = x.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
+    const present = x.map((_, i) => series.some((s) => Number.isFinite(s.values[i])));
+    if (!present.some(Boolean)) return emptyState('No data yet', `There are no ${title.toLowerCase()} values in this range.`);
+    const ticks = niceTicks(0, Math.max(...totals) || 1, 4);
+
+    const draw = (width) => {
+      const f = frame(width, {
+        height, ticks, yFormat, xTitle: 'Date', label: summaryOf(title, unit, series),
+        xLabels: (plotW) => {
+          const slot = plotW / x.length;
+          const picked = labelIndexes(x.length, width < 420 ? 3 : 5);
+          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: fmtDate(x[i]), anchor: anchorFor(n, picked.length) }));
+        },
+      });
+      const slot = f.plotW / x.length;
+      const barW = Math.max(1, Math.min(28, slot * 0.72));
+      x.forEach((date, i) => {
+        if (!present[i]) return;
+        let base = 0;
+        const group = svg('g', {}, [svg('title', {
+          text: `${fmtDate(date)}: ${series.map((s) => `${s.name} ${valueFormat(s.values[i])}`).join(', ')}`,
+        })]);
+        for (const s of series) {
+          const v = s.values[i];
+          if (!(v > 0)) continue;
+          const top = f.y(base + v);
+          group.append(...filled({
+            x: f.left + i * slot + (slot - barW) / 2, y: top, width: barW, height: Math.max(0.5, f.y(base) - top),
+          }, s.cls, barW >= 5 ? s.pattern : null));
+          base += v;
+        }
+        f.root.append(group);
+      });
+      return f.root;
+    };
+
+    return figure({
+      title, unit, plot: responsive(draw),
+      items: series.length > 1 ? series.map((s) => ({ name: s.name, cls: s.cls, pattern: s.pattern, kind: 'box' })) : [],
+      headers: ['Date', ...series.map((s) => s.name)],
+      rows: () => x.map((date, i) => [fmtDateYear(date), ...series.map((s) => valueFormat(s.values[i]))])
+        .filter((_, i) => present[i]).reverse(),
+    });
+  }
+
+  // Small bars of the latest values; `points` oldest first.
+  function sparkline(points, cls, label) {
+    const values = points.map((p) => p.value).filter(Number.isFinite);
+    if (!values.length) return null;
+    const max = Math.max(...values), min = Math.min(...values), range = max - min || 1;
+    return h('div', {
+      class: 'spark ' + cls, role: 'img',
+      'aria-label': `${label}: last ${values.length} values from ${fmtNum(min)} to ${fmtNum(max)}`,
+    }, points.slice(-30).map((p) => {
+      const bar = h('div', { class: 'bar', title: `${fmtDate(p.date)}: ${fmtNum(p.value)}` });
+      bar.style.height = Number.isFinite(p.value) ? `${12 + ((p.value - min) / range) * 88}%` : '0';
+      return bar;
+    }));
+  }
+
+  // ---------- scores ----------
+  const HRV_STATES = {
+    below: { label: 'below', cat: 'low', advice: 'Go easier', mark: '▼' },
+    within: { label: 'within', cat: 'high', advice: 'Train as planned', mark: '●' },
+    above: { label: 'above', cat: 'moderate', advice: '', mark: '▲' },
+  };
+  // What each missing input is called, and whether Settings can supply it.
+  const MISSING = {
+    sex: ['sex', true], waist: ['waist size', true], activity: ['activity answers', true],
+    age: ['age from your Google profile', false], restingHr: ['resting heart rate', false],
+    maxHr: ['max heart rate or profile age', true], heartRate: ['heart rate samples for this day', false],
+  };
+  const missingText = (keys) => 'Needs ' + keys.map((k) => MISSING[k]?.[0] || k).join(', ');
+  const needsSettings = (keys) => keys.some((k) => MISSING[k]?.[1]);
+
+  function infoButton(label, key, openInfo) {
+    const button = h('button', { type: 'button', class: 'info-btn', title: `About ${label}`, 'aria-label': `About ${label}`, text: 'ⓘ' });
+    button.addEventListener('click', () => openInfo(key));
+    return button;
+  }
+
+  // A ring filled to value/max with `text` in the middle; "n/a" without a value.
+  // link: {href, text} makes the whole card a link to a tab.
+  function gaugeCard({ label, infoKey, value, max, text, unit, category, cls, subs = [], link, openInfo, onSettings }) {
+    const size = 132, stroke = 12, r = (size - stroke) / 2, c = size / 2;
+    const circ = 2 * Math.PI * r;
+    const ring = svg('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }, [
+      svg('circle', { cx: c, cy: c, r, class: 'ring-track', 'stroke-width': stroke }),
+      value != null && svg('circle', {
+        cx: c, cy: c, r, class: `ring-value ${category ? 'ring-' + category : cls || ''}`, 'stroke-width': stroke,
+        'stroke-dasharray': circ.toFixed(2),
+        'stroke-dashoffset': (circ * (1 - Math.max(0, Math.min(1, value / max)))).toFixed(2),
+      }),
+    ]);
+    const num = value == null ? h('div', { class: 'num', text: 'n/a' })
+      : h('div', { class: text ? 'num word' : 'num', text: text || String(value) }, [
+        unit && h('span', { class: 'u', text: ' ' + unit })]);
+    let button = null;
+    if (onSettings) {
+      button = h('button', { type: 'button', class: 'gauge-action', text: 'Open settings' });
+      button.addEventListener('click', onSettings);
+    }
+    return h('section', { class: 'gauge-card' + (value == null ? ' empty-gauge' : '') }, [
+      h('h3', { class: 'label' }, [h('span', { text: label }), infoKey && infoButton(label, infoKey, openInfo)]),
+      h('div', { class: 'gauge-ring' }, [ring, h('div', { class: 'gauge-center' }, [
+        num, category && h('div', { class: 'cat cat-' + category, text: category }),
+      ])]),
+      ...subs.filter(Boolean).map((sub) => h('p', { class: 'gsub', text: sub })),
+      button,
+      link && h('a', { class: 'card-link', href: link.href, text: link.text }),
+    ]);
+  }
+
+  function hrvCard(detail, opts) {
+    const state = detail && HRV_STATES[detail.status];
+    let subs;
+    if (state) {
+      subs = [state.advice, `7-day mean ${detail.mean7Ms} ms`, `normal ${detail.lowMs}–${detail.highMs} ms`];
+    } else if (detail) {
+      subs = [
+        detail.mean7Ms != null ? `7-day mean ${detail.mean7Ms} ms` : `${detail.readings} of 4 readings in the last 7 days`,
+        detail.lowMs != null ? `normal ${detail.lowMs}–${detail.highMs} ms` : `${detail.baselineReadings} of 14 baseline readings`,
+      ];
+    } else subs = ['No HRV scores yet'];
+    return gaugeCard({
+      ...opts, label: 'HRV status', infoKey: 'hrvStatus', value: state ? 1 : null, max: 1,
+      text: state && `${state.mark} ${state.label}`, cls: state && 'ring-' + state.cat, subs,
+    });
+  }
+
+  const api = {
+    fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, titleCase, relativeTime,
+    niceTicks, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
+    backfillText, trackerText, noticeText,
+    TABS, tabFromHash, registerTab, getTab, ok,
+    h, svg, section, card, emptyState, emptyCard, stat, stats, table, dataTable,
+    responsive, legend, lineChart, barChart, sparkline,
+    HRV_STATES, missingText, needsSettings, infoButton, gaugeCard, hrvCard,
+  };
+  if (typeof module !== 'undefined') module.exports = api;
+  else window.UI = api;
+}());
