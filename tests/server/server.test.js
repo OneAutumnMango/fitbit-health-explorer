@@ -1,0 +1,149 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
+const { createServer } = require('../../src/server/server');
+const { loadConfig } = require('../../src/server/config');
+const { DataStore } = require('../../src/store/db');
+
+const PUBLIC = path.join(__dirname, '../../public');
+
+async function start(t, { auth = {}, scheduler = {}, env = {} } = {}) {
+  const store = new DataStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-srv-')) }).init();
+  const calls = [];
+  const fakeAuth = {
+    status: () => ({ hasCredentials: true, connected: true, needsReconnect: false }),
+    startUrl: () => 'https://accounts.example/consent',
+    handleCallback: async (q) => { calls.push(['callback', q]); },
+    completeFromUrl: async (url) => { calls.push(['complete', url]); },
+    disconnect: () => { calls.push(['disconnect']); },
+    ...auth,
+  };
+  const fakeScheduler = {
+    runNow: () => { calls.push(['run']); return Promise.resolve(); },
+    status: () => ({ running: false, lastError: null, lastFailed: [] }),
+    ...scheduler,
+  };
+  const server = createServer({ config: loadConfig(env), store, auth: fakeAuth, scheduler: fakeScheduler, publicDir: PUBLIC });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); store.close(); });
+  const { port } = server.address();
+  // http.request keeps the path as written (fetch would normalise "..").
+  const req = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, path: p, method, headers }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+    });
+    r.on('error', reject);
+    r.end(body);
+  });
+  const post = (p, body = '', type = 'application/json') =>
+    req(p, { method: 'POST', headers: type ? { 'Content-Type': type } : {}, body });
+  return { req, post, calls, store };
+}
+const POSTS = ['/api/sync', '/api/auth/complete', '/api/auth/disconnect'];
+
+test('POST routes require JSON and do nothing otherwise', async (t) => {
+  const { post, calls } = await start(t);
+  for (const p of POSTS) {
+    for (const type of [null, 'text/plain', 'application/x-www-form-urlencoded', 'text/plain;application/json']) {
+      assert.equal((await post(p, '{}', type)).status, 415, `${p} ${type}`);
+    }
+  }
+  assert.deepEqual(calls, []);
+});
+test('no response allows cross-origin reads', async (t) => {
+  const { req, post } = await start(t);
+  const responses = [await req('/'), await req('/api/status'), await post('/api/sync'),
+    await req('/api/status', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })];
+  for (const r of responses) assert.equal(r.headers['access-control-allow-origin'], undefined);
+});
+test('serves only the listed static files', async (t) => {
+  const { req } = await start(t);
+  const home = await req('/');
+  assert.equal(home.status, 200);
+  assert.match(home.headers['content-type'], /text\/html/);
+  assert.equal((await req('/styles.css')).status, 200);
+  for (const p of ['/../src/store/db.js', '/%2e%2e/src/google/auth.js', '/data/token.json', '/token.json', '/constructor', '//x']) {
+    assert.equal((await req(p)).status, 404, p);
+  }
+});
+test('status, insights and trends', async (t) => {
+  const { req, store } = await start(t);
+  assert.deepEqual((await req('/api/status')).json(), {
+    hasCredentials: true, connected: true, needsReconnect: false,
+    running: false, lastSyncAt: null, lastError: null, failed: [],
+  });
+  assert.deepEqual((await req('/api/insights')).json(), { success: true, data: null });
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  assert.equal((await req('/api/insights?days=7')).json().data.scores.date, '2026-06-22');
+  const days = async (q) => (await req(`/api/trends${q}`)).json().data.range.days;
+  assert.equal(await days('?days=abc'), 30);
+  assert.equal(await days('?days=0'), 30);
+  assert.equal(await days('?days=100000'), 3650);
+  assert.equal(await days('?days=7'), 7);
+});
+test('callback success redirects and starts a sync without waiting', async (t) => {
+  const { req, calls } = await start(t, { scheduler: { runNow: () => { calls.push(['run']); return new Promise(() => {}); } } });
+  const r = await req('/oauth/callback?code=c&state=s');
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, '/');
+  assert.deepEqual(calls, [['callback', { code: 'c', state: 's' }], ['run']]);
+});
+test('callback failure is a text page that does not echo the query', async (t) => {
+  const { req } = await start(t, { auth: { handleCallback: async () => { throw new Error('bad <secretcode>'); } } });
+  const r = await req('/oauth/callback?code=secretcode&state=<script>');
+  assert.equal(r.status, 400);
+  assert.match(r.headers['content-type'], /text\/plain/);
+  assert.doesNotMatch(r.text, /secretcode|script/);
+});
+test('custom callback path is routed', async (t) => {
+  const { req } = await start(t, { env: { OAUTH_REDIRECT_URI: 'https://example.com/callback' } });
+  assert.equal((await req('/callback?code=c&state=s')).status, 302);
+});
+test('auth routes', async (t) => {
+  const { req, post, calls } = await start(t);
+  assert.deepEqual((await req('/api/auth/start')).json(), { success: true, url: 'https://accounts.example/consent' });
+  assert.equal((await post('/api/auth/complete', '{"url":"http://x/?code=c"}')).json().success, true);
+  assert.equal((await post('/api/auth/disconnect')).json().success, true);
+  assert.deepEqual(calls, [['complete', 'http://x/?code=c'], ['run'], ['disconnect']]);
+});
+test('auth failures come back as messages', async (t) => {
+  const fail = () => { throw new Error('Add credentials.json to the data folder'); };
+  const { req, post } = await start(t, { auth: { startUrl: fail, completeFromUrl: async () => fail() } });
+  for (const r of [await req('/api/auth/start'), await post('/api/auth/complete', '{}')]) {
+    assert.deepEqual(r.json(), { success: false, message: 'Add credentials.json to the data folder' });
+  }
+});
+test('large and invalid bodies are refused', async (t) => {
+  const { post, calls } = await start(t);
+  assert.equal((await post('/api/auth/complete', JSON.stringify({ url: 'x'.repeat(11000) }))).status, 413);
+  assert.equal((await post('/api/auth/complete', '{nope')).status, 400);
+  assert.deepEqual(calls, []);
+});
+test('sync refuses when disconnected or expired, and reports a failed run', async (t) => {
+  for (const status of [{ connected: false }, { connected: true, needsReconnect: true }]) {
+    const s = await start(t, { auth: { status: () => status } });
+    assert.equal((await s.post('/api/sync')).json().success, false);
+    assert.deepEqual(s.calls, []);
+  }
+  const ok = await start(t);
+  assert.deepEqual((await ok.post('/api/sync')).json(), { success: true });
+  const bad = await start(t, { scheduler: { status: () => ({ running: false, lastError: 'boom', lastFailed: [] }) } });
+  assert.deepEqual((await bad.post('/api/sync')).json(), { success: false, message: 'boom' });
+});
+test('an internal error is a 500 and the server keeps serving', async (t) => {
+  let broken = true;
+  const { req } = await start(t, { auth: { status: () => {
+    if (broken) { broken = false; throw new Error('kaput /secret/path'); }
+    return { connected: true };
+  } } });
+  const r = await req('/api/status');
+  assert.equal(r.status, 500);
+  assert.equal(r.json().success, false);
+  assert.doesNotMatch(r.text, /secret/);
+  assert.equal((await req('/api/status')).status, 200);
+});

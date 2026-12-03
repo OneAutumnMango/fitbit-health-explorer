@@ -1,0 +1,159 @@
+// server.js — HTTP entry point: static page, JSON API and the OAuth callback.
+// There is no authentication. State-changing routes require a JSON content type
+// and no CORS headers are sent, so other websites cannot trigger them.
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { loadConfig } = require('./config');
+const { createScheduler } = require('./scheduler');
+const { getStore } = require('../store/db');
+const { createAuth } = require('../google/auth');
+const health = require('../google/health-client');
+const { runSync } = require('../sync/sync');
+const { getCachedInsights, getTrends } = require('../core/insights');
+
+const MAX_BODY_BYTES = 10 * 1024;
+const STATIC_FILES = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/styles.css', ['styles.css', 'text/css']],
+  ['/renderer.js', ['renderer.js', 'text/javascript']],
+  ['/api.js', ['api.js', 'text/javascript']],
+]);
+
+function send(res, status, type, body, headers = {}) {
+  res.writeHead(status, {
+    'Content-Type': `${type}; charset=utf-8`,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    ...headers,
+  });
+  res.end(body);
+}
+const json = (res, status, value) => send(res, status, 'application/json', JSON.stringify(value));
+const fail = (res, status, message) => json(res, status, { success: false, message });
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk); // drain the rest
+  }
+  if (size > MAX_BODY_BYTES) throw httpError(413, 'Request body too large');
+  if (!size) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) || {}; }
+  catch { throw httpError(400, 'Invalid JSON'); }
+}
+
+function parseDays(value) {
+  const days = Math.floor(Number(value));
+  return days >= 1 ? Math.min(days, 3650) : 30;
+}
+
+function createServer({ config, store, auth, scheduler, publicDir }) {
+  const gets = {
+    '/api/status': () => {
+      const { running, lastError, lastFailed } = scheduler.status();
+      return {
+        ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
+      };
+    },
+    '/api/insights': (query) => ({ success: true, data: getCachedInsights(store, { days: parseDays(query.get('days')) }) }),
+    '/api/trends': (query) => ({ success: true, data: getTrends(store, { days: parseDays(query.get('days')) }) }),
+    '/api/auth/start': () => {
+      try { return { success: true, url: auth.startUrl() }; }
+      catch (e) { return { success: false, message: e.message }; }
+    },
+  };
+
+  const posts = {
+    '/api/sync': async () => {
+      const { connected, needsReconnect } = auth.status();
+      if (!connected || needsReconnect) return { success: false, message: 'Not connected to Google' };
+      await scheduler.runNow();
+      const { lastError } = scheduler.status();
+      return lastError ? { success: false, message: lastError } : { success: true };
+    },
+    '/api/auth/complete': async (body) => {
+      try { await auth.completeFromUrl(body.url); }
+      catch (e) { return { success: false, message: e.message }; }
+      scheduler.runNow();
+      return { success: true };
+    },
+    '/api/auth/disconnect': async () => {
+      auth.disconnect();
+      return { success: true };
+    },
+  };
+
+  async function callback(res, query) {
+    try {
+      await auth.handleCallback({ code: query.get('code'), state: query.get('state') });
+    } catch (e) {
+      console.error(`[auth] sign-in failed: ${e.message}`);
+      return send(res, 400, 'text/plain', 'Google sign-in failed. Go back to the dashboard and start Connect again.');
+    }
+    scheduler.runNow();
+    return send(res, 302, 'text/plain', '', { Location: '/' });
+  }
+
+  async function route(req, res) {
+    const [pathname, ...rest] = req.url.split('?');
+    const query = new URLSearchParams(rest.join('?'));
+
+    if (req.method === 'GET') {
+      if (pathname === config.callbackPath) return callback(res, query);
+      if (Object.hasOwn(gets, pathname)) return json(res, 200, gets[pathname](query));
+      const file = STATIC_FILES.get(pathname);
+      if (file) {
+        const full = path.join(publicDir, file[0]);
+        if (fs.existsSync(full)) return send(res, 200, file[1], fs.readFileSync(full));
+      }
+    }
+    if (req.method === 'POST' && Object.hasOwn(posts, pathname)) {
+      const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (type !== 'application/json') return fail(res, 415, 'Content-Type must be application/json');
+      return json(res, 200, await posts[pathname](await readJson(req)));
+    }
+    return fail(res, 404, 'Not found');
+  }
+
+  return http.createServer((req, res) => {
+    route(req, res).catch((e) => {
+      if (!e.status) console.error(`[server] ${req.method} ${req.url.split('?')[0]}: ${e.message}`);
+      if (res.headersSent) return res.end();
+      return fail(res, e.status || 500, e.status ? e.message : 'Internal error');
+    });
+  });
+}
+
+function main() {
+  let config;
+  try { config = loadConfig(); }
+  catch (e) { console.error(e.message); process.exit(1); }
+
+  const store = getStore({ dir: config.dataDir });
+  const auth = createAuth({ dataDir: config.dataDir, redirectUri: config.redirectUri });
+  const scheduler = createScheduler({
+    run: async () => {
+      const { connected, needsReconnect } = auth.status();
+      if (!connected || needsReconnect) return undefined;
+      return runSync({ store, accessToken: await auth.getAccessToken(), health, timeZone: config.timeZone });
+    },
+  });
+
+  const publicDir = path.join(__dirname, '../../public');
+  createServer({ config, store, auth, scheduler, publicDir }).listen(config.port, config.host, () => {
+    console.log(`Dashboard on http://${config.host}:${config.port}`);
+    if (!auth.status().hasCredentials) console.log(`Add credentials.json to ${path.resolve(config.dataDir)}`);
+    scheduler.start();
+  });
+  // As PID 1 in a container, Node ignores these unless handled.
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+}
+
+if (require.main === module) main();
+
+module.exports = { createServer };
