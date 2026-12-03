@@ -206,7 +206,8 @@ class DataStore {
   // First and last heart-rate minute, or null if there are none.
   hrSpan() {
     const { first, last } = this.db.prepare(
-      'SELECT MIN(minute) AS first, MAX(minute) AS last FROM intraday_hr').get();
+      // One subquery each: SQLite reads the whole table for both in one.
+      'SELECT (SELECT MIN(minute) FROM intraday_hr) AS first, (SELECT MAX(minute) FROM intraday_hr) AS last').get();
     return first ? { first, last } : null;
   }
 

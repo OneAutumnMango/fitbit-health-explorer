@@ -242,3 +242,16 @@ test('events with the same start are listed by id', () => {
   assert.deepEqual(s.getEcg().map((w) => w.id), ['c', 'b', 'a']);
   assert.deepEqual(s.getWorkouts({ limit: 1, offset: 1 }).map((w) => w.id), ['b']);
 });
+
+test('the heart-rate span is found without scanning the table', (t) => {
+  const store = new DataStore({ dir: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'fitbit-span-')) }).init();
+  t.after(() => store.close());
+  assert.equal(store.hrSpan(), null);
+  store.upsertHrMinutes(['2026-01-02T00:00', '2026-01-01T00:00'].map((m) => ({ minute: `${m}Z`, avg: 1, min: 1, max: 1, n: 1 })));
+  const spy = t.mock.method(store.db, 'prepare');
+  assert.deepEqual(store.hrSpan(), { first: '2026-01-01T00:00Z', last: '2026-01-02T00:00Z' });
+  const sql = spy.mock.calls[0].arguments[0];
+  spy.mock.restore();
+  const plan = store.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((r) => r.detail);
+  assert.equal(plan.some((d) => /SCAN intraday_hr/.test(d)), false, plan.join('; '));
+});

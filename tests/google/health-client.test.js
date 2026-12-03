@@ -108,3 +108,12 @@ test('a complete response within the deadline resolves', async (t) => {
   await localGoogle(t, (_req, res) => res.end('{"a":1}'));
   assert.deepEqual(await settles(request('t', 'GET', '/x')), { a: 1 });
 });
+test('a character split across chunks arrives intact', async (t) => {
+  const bytes = Buffer.from('{"name":"Zoë 💓"}');
+  const cut = bytes.indexOf(0xc3) + 1; // inside "ë"
+  await localGoogle(t, (_req, res) => {
+    res.write(bytes.subarray(0, cut));
+    setTimeout(() => res.end(bytes.subarray(cut)), 30);
+  });
+  assert.deepEqual(await settles(request('t', 'GET', '/x')), { name: 'Zoë 💓' });
+});

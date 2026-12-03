@@ -38,6 +38,8 @@ function request(accessToken, method, apiPath, body, { deadlineMs = REQUEST_DEAD
       { hostname: 'health.googleapis.com', path: apiPath, method, headers },
       (res) => {
         let data = '';
+        // Decodes a character that is split across chunks.
+        res.setEncoding('utf8');
         res.on('data', (c) => (data += c));
         // A connection lost mid-body emits no 'end'.
         const cut = () => reject(new Error('Google connection closed mid-response'));
