@@ -5,13 +5,16 @@
 A self-hosted web dashboard, run with Docker, that connects to the **Google Health API** (the successor to
 the deprecated Fitbit Web API) and renders a **WHOOP / Bevel‑style dashboard** from your
 Fitbit wearable data: **derived scores** (HRV status, Recovery, Sleep, Load, Fitness age)
-plus recovery vitals, daily activity, sleep stage timeline, and workouts — all computed
-locally with no subscription fees.
+plus sleep, heart rhythm records, recovery vitals, training, activity, single days and
+body measurements — all computed locally with no subscription fees.
 
-Works with **Fitbit Charge 6**, **Pixel Watch**, **Fitbit Sense 2**, **Fitbit Versa 4**,
-and any device that syncs to the Google Health API.
+Developed against a **Fitbit Charge 6**. Other devices that sync to the Google Health API,
+such as Pixel Watch, Fitbit Sense 2 or Versa 4, should work but have not been tested.
+A card says so when your device or account has no data for it.
 
-![Fitbit Health Explorer — Dashboard Preview](docs/images/preview.png)
+![The Home tab, filled with made-up data](docs/images/preview.png)
+
+*The Home tab with synthetic data.*
 
 ### Why?
 
@@ -31,6 +34,35 @@ health metrics, wearable analytics, quantified self, biometrics dashboard.
 ---
 
 Raw metrics are synced to a local store and turned into scores.
+
+## Tabs
+
+| Tab | Contents |
+|-----|----------|
+| **Home** | Today's scores, last night's sleep, steps, resting heart rate, latest workout, one trend chart, your profile, and a notice for a recent atrial fibrillation result or irregular rhythm notification |
+| **Sleep** | Timeline of the latest night, stages over time, efficiency, averages, regularity grid, overnight SpO₂, skin temperature, naps |
+| **Heart rhythm** | ECG recordings with the device's result, average heart rate and waveform in mV; irregular rhythm notifications. Not a diagnosis |
+| **Recovery** | HRV status with its normal range, Recovery breakdown and history, resting heart rate, respiratory rate, SpO₂ |
+| **Training** | Daily load, 7- and 28-day load averages, heart rate zones, workouts, fitness age and VO₂peak estimate |
+| **Activity** | Steps, steps by hour (at most 366 days), distance, total calories, active and sedentary time |
+| **Day** | One day: heart rate timeline and distribution, steps per hour, wear time |
+| **Body** | Weight and BMI |
+| **Info** | How every score is calculated, your settings and latest inputs, limits and references |
+
+The header has the time range (7 to 365 days, or all), **Refresh now**, **Export**,
+**Settings**, the light / dark toggle and the Google connection. It also shows the
+tracker's battery and last phone sync, and how far the history fetch has got.
+A range ends on the newest day that has stored data.
+
+## Export
+
+**Export** downloads stored data as CSV or JSON, optionally between two dates:
+daily metrics, scores, sleep sessions, workouts, heart rate by minute, steps by
+minute, SpO₂ readings, weight and height, ECG recordings (with waveforms) and
+irregular rhythm notifications. The same files come from
+`/api/export?dataset=&format=csv|json&from=&to=`, with `dataset` one of `daily`,
+`scores`, `sleep`, `workouts`, `heart-rate`, `steps`, `spo2`, `body`, `ecg`, `irn`.
+In CSV, text that starts like a spreadsheet formula gets a leading `'`.
 
 ## Prerequisites
 
@@ -97,6 +129,8 @@ disconnect the account. By default only this machine can reach it. If you expose
 through a Cloudflare Tunnel, put **Cloudflare Access** in front: a plain tunnel is
 public.
 
+Export is covered by this too: anyone who reaches the port can download everything.
+
 `.env` holds your client secret. `data/` holds your health database, `token.json`
 and any `credentials.json`. Both are git-ignored; never commit or share them.
 
@@ -109,12 +143,15 @@ The choice is saved in your browser.
 
 - The server syncs at startup and then hourly. **Refresh now** syncs immediately.
 - Opening the page only reads the local database.
-- The first sync fetches 90 days. Later ones fetch the last 3 days, or everything
-  since the last complete sync if that is longer ago.
+- The first sync fetches 90 days of daily data. Later ones fetch the last 3 days, or
+  everything since the last complete sync if that is longer ago, up to 90 days.
+- Heart rate, steps and SpO₂ samples start from yesterday (two days back in the daily
+  re-fetch); older samples come from the history fetch.
 - If part of a sync fails, the rest is saved and the same period is fetched again.
 - After a sync, older history is fetched in small steps, newest first, down to
   `BACKFILL_START`. Years of history can take hours. A restart resumes where it
   stopped, and an error pauses it until the next sync.
+- Irregular rhythm notifications are all fetched at every sync.
 
 ## Architecture
 
@@ -124,8 +161,8 @@ The choice is saved in your browser.
 | `src/google/` | OAuth and Google Health API calls |
 | `src/sync/` | Chooses what to fetch and stores it |
 | `src/store/` | SQLite database |
-| `src/core/` | Scores, baselines, dates, view payloads |
-| `public/` | Dashboard page |
+| `src/core/` | Scores and baselines, dates, read payloads for the tabs, export |
+| `public/` | The page: `renderer.js` (shell), `charts.js` (SVG charts and helpers), `tabs/`, `info-content.js` (text of the Info tab), `api.js` |
 | `scripts/probe.js` | Records Google response shapes, personal values replaced |
 | `tests/` | Unit tests, in matching folders |
 
@@ -138,21 +175,29 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24
 ## Scores
 
 These are wellness estimates, not medical advice. A missing input gives no score.
+Each is labelled *published measure*, *adapted from research* or *app estimate*; the
+**Info** tab has the formulas, limits and numbered references.
 
-- **HRV status** — the 7-day mean of ln(HRV) against your previous 60 days:
-  below, within or above normal.
-- **Recovery (0–100, app estimate)** — weighted z-scores of ln(HRV), resting HR,
-  sleep and respiratory rate against your previous 30 days.
-- **Sleep (0–100, app estimate)** — duration against need, efficiency and sleep
-  regularity.
-- **Load (0–21)** — training impulse (TRIMP) from minute-by-minute heart rate.
-  Needs your sex and a resting heart rate.
-- **Fitness age** — a rough estimate from age, sex, waist, activity and resting
-  heart rate.
+- **HRV status** (adapted from research) — the 7-day mean of ln(HRV), at least 4
+  readings, against the 60 days before those (at least 14): below, within or above the
+  mean ± 0.5 SD.
+- **Recovery, 1–99** (app estimate) — weighted z-scores against your previous 30 days:
+  ln(HRV) 0.5, resting HR 0.25, minutes asleep 0.15, respiratory rate 0.1.
+- **Sleep, 0–100** (app estimate) — duration against your need (0.5), efficiency with
+  full marks from 85% (0.25) and sleep regularity (0.25).
+- **Sleep Regularity Index** (published measure) — how alike asleep and awake times are
+  24 hours apart over 7 days, with at least 5 days of data.
+- **Load, 0–21** (adapted from research) — training impulse (TRIMP) from
+  minute-by-minute heart rate. Needs your sex, a resting heart rate and a max heart
+  rate (your setting, or from your age). Shown with 7- and 28-day weighted averages.
+- **Fitness age** (adapted from research) — a rough estimate from age, sex, waist,
+  activity answers and resting heart rate, with a range.
+- **Wear time** (app estimate) — a gap of more than 5 minutes without a heart rate
+  sample counts as not worn.
 
 Enter sex, waist, activity answers, max heart rate and sleep need in **Settings**.
-Saving recalculates your history. The **ⓘ** on each score shows how it is
-calculated, its limits, its sources and the inputs used.
+Saving recalculates your history. The **ⓘ** buttons give a short summary with the
+latest inputs and a link to the full entry on the Info tab.
 
 ## Google Health API notes (learned while building)
 
@@ -183,6 +228,12 @@ calculated, its limits, its sources and the inputs used.
 | Active Zone Minutes | `active-zone-minutes` | dailyRollUp |
 | Sleep (stages) | `sleep` | list |
 | Workouts | `exercise` | list |
+
+The app also requests these, which are not part of the verified list above:
+`distance`, `total-calories`, `sedentary-period` and `active-minutes` (dailyRollUp);
+`daily-sleep-temperature-derivations`, `weight`, `height`, `electrocardiogram` and
+`irregular-rhythm-notification` (list); and the paired devices, for the tracker's
+battery.
 
 ## Scope notes
 
