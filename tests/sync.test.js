@@ -54,3 +54,13 @@ test('buildRecords tolerates missing/errored metrics', () => {
   const r = buildRecords({ recovery: { hrv: { error: 'nope' } }, activity: {}, sleep: {} });
   assert.deepEqual(r, {});
 });
+
+test('sleep lands on the local wake date', () => {
+  const r = buildRecords({ sleep: { sessions: [{ start: '2026-06-21T12:00:00Z', end: '2026-06-21T19:00:00Z', durationMin: 420, asleepMin: 400, stages: {} }] } }, { timeZone: 'Pacific/Auckland' });
+  assert.ok(r['2026-06-22']);
+});
+test('longest session wins when a nap shares the date', () => {
+  const s = (start, end, d) => ({ start, end, durationMin: d, asleepMin: d, stages: {} });
+  const r = buildRecords({ sleep: { sessions: [s('2026-06-22T14:00:00Z', '2026-06-22T14:30:00Z', 30), s('2026-06-21T23:00:00Z', '2026-06-22T06:00:00Z', 420)] } });
+  assert.equal(r['2026-06-22'].sleepDurationMin, 420);
+});

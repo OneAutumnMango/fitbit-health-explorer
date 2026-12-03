@@ -4,6 +4,8 @@
 // Scores compare today's value to a trailing window (default 30 days, excluding
 // the day itself) so "good"/"bad" is relative to the individual, Whoop-style.
 
+const { localDate } = require('./dates');
+
 // ---- date helpers (YYYY-MM-DD, no timezone math needed) ----
 function parseISO(d) {
   const [y, m, day] = d.split('-').map(Number);
@@ -17,8 +19,8 @@ function addDays(iso, n) {
   dt.setUTCDate(dt.getUTCDate() + n);
   return toISO(dt);
 }
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+function todayISO(timeZone = 'UTC') {
+  return localDate(new Date(), timeZone);
 }
 
 // ---- statistics ----

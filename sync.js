@@ -2,11 +2,12 @@
 // to the local data store. Builds one flat record per calendar date from the
 // already-proven getDashboard() output, so there is a single fetch path.
 const health = require('./health-client');
+const { localDate } = require('./dates');
 const { getStore } = require('./db');
 
 // Flatten a getDashboard() result into { 'YYYY-MM-DD': {metric record} }.
 // Exported for unit testing with synthetic dashboards (no network needed).
-function buildRecords(dash) {
+function buildRecords(dash, { timeZone = 'UTC' } = {}) {
   const records = {};
   const put = (date, patch) => {
     if (!date) return;
@@ -27,8 +28,14 @@ function buildRecords(dash) {
     put(p.date, { azmTotal: p.total, azmFat: p.fat, azmCardio: p.cardio, azmPeak: p.peak }));
 
   // Attribute each sleep session to its wake (end) date.
-  (dash.sleep?.sessions || []).forEach((s) => {
-    const date = s.end ? s.end.slice(0, 10) : null;
+  // The longest session of a date wins, so a nap never replaces the night.
+  const longestFirst = [...(dash.sleep?.sessions || [])]
+    .sort((a, b) => (b.durationMin || 0) - (a.durationMin || 0));
+  const seen = new Set();
+  longestFirst.forEach((s) => {
+    const date = s.end ? localDate(s.end, timeZone) : null;
+    if (seen.has(date)) return;
+    seen.add(date);
     const efficiency = s.durationMin ? Math.round((s.asleepMin / s.durationMin) * 100) : null;
     put(date, {
       sleepDurationMin: s.durationMin,
