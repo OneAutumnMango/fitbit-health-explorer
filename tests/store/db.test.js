@@ -210,3 +210,35 @@ test('an existing database upgrades in place', () => {
   fillAll(s);
   assert.equal(s.countWorkouts(), 1);
 });
+
+test('a sleep session replaces the stored sessions it overlaps', () => {
+  const s = freshStore();
+  const session = (start, end) => ({ start: `2026-06-${start}Z`, end: `2026-06-${end}Z`, nap: false });
+  const before = session('21T12:00:00', '21T13:00:00');
+  const touching = session('22T06:00:00', '22T07:00:00');
+  s.upsertSleepSessions([before, session('21T22:00:00', '22T06:00:00'), touching], 'UTC');
+  const revised = session('21T22:10:00.500', '22T06:00:00');
+  s.upsertSleepSessions([revised], 'UTC');
+  assert.deepEqual(s.getSleepSessions().map((x) => x.start), [before.start, revised.start, touching.start]);
+});
+
+test('sessions that overlap within one fetch are all kept', () => {
+  const s = freshStore();
+  const rows = [
+    { start: '2026-06-21T22:00:00Z', end: '2026-06-22T06:00:00Z' },
+    { start: '2026-06-21T23:00:00Z', end: '2026-06-22T01:00:00Z' },
+  ];
+  s.upsertSleepSessions(rows, 'UTC');
+  s.upsertSleepSessions(rows, 'UTC');
+  assert.equal(s.getSleepSessions().length, 2);
+});
+
+test('events with the same start are listed by id', () => {
+  const s = freshStore();
+  const rows = ['b', 'c', 'a'].map((id) => ({ id, start: '2026-06-20T10:00:00Z' }));
+  s.upsertWorkouts(rows);
+  s.upsertEcg(rows);
+  assert.deepEqual(s.getWorkouts().map((w) => w.id), ['c', 'b', 'a']);
+  assert.deepEqual(s.getEcg().map((w) => w.id), ['c', 'b', 'a']);
+  assert.deepEqual(s.getWorkouts({ limit: 1, offset: 1 }).map((w) => w.id), ['b']);
+});

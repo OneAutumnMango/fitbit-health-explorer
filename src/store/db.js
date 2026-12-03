@@ -198,14 +198,23 @@ class DataStore {
   }
 
   // ---- sleep sessions ----
-  // A session belongs to the local date on which it ended.
+  // A session belongs to the local date on which it ended. It replaces stored
+  // sessions that overlap it, because Google may revise a session's start.
+  // Sessions of the same call never replace each other.
   upsertSleepSessions(sessions, timeZone) {
-    this._insertAll(
+    const complete = sessions.filter((s) => s.start && s.end);
+    const remove = this.db.prepare(
+      'DELETE FROM sleep_sessions WHERE julianday(start) < julianday(?) AND julianday("end") > julianday(?)');
+    const insert = this.db.prepare(
       `INSERT INTO sleep_sessions (start, "end", date, is_main, json) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(start) DO UPDATE SET "end" = excluded."end", date = excluded.date,
-         is_main = excluded.is_main, json = excluded.json`,
-      sessions.filter((s) => s.start && s.end),
-      (s) => [s.start, s.end, localDate(s.end, timeZone || 'UTC'), s.nap ? 0 : 1, JSON.stringify(s)]);
+         is_main = excluded.is_main, json = excluded.json`);
+    this._transaction(() => {
+      for (const s of complete) remove.run(s.end, s.start);
+      for (const s of complete) {
+        insert.run(s.start, s.end, localDate(s.end, timeZone || 'UTC'), s.nap ? 0 : 1, JSON.stringify(s));
+      }
+    });
   }
   // Inclusive date range, oldest first.
   getSleepSessions(fromDate, toDate) {
@@ -223,7 +232,7 @@ class DataStore {
   }
   // Newest first; a limit of -1 means all.
   _events(table, limit = -1, offset = 0) {
-    return this.db.prepare(`SELECT json FROM ${table} ORDER BY start DESC LIMIT ? OFFSET ?`)
+    return this.db.prepare(`SELECT json FROM ${table} ORDER BY start DESC, id DESC LIMIT ? OFFSET ?`)
       .all(limit, offset).map((row) => JSON.parse(row.json));
   }
   upsertWorkouts(rows) { this._upsertEvents('workouts', rows); }

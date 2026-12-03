@@ -355,25 +355,31 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
           apply(byDate.get(date), point);
         }
       };
-      await add('distance', (row, p) => {
+      // A refused type must not lose the others; only all refused is a failure.
+      const refusals = [];
+      const optional = async (type, apply) => {
+        try {
+          await add(type, apply);
+        } catch (e) {
+          if (![400, 403, 404].includes(e.status)) throw e;
+          log(`${type} unavailable: ${e.message}`);
+          refusals.push(e);
+        }
+      };
+      await optional('distance', (row, p) => {
         if (p.distance) row.distanceM = Math.round(Number(p.distance.millimetersSum) / 1000);
       });
-      await add('total-calories', (row, p) => {
+      await optional('total-calories', (row, p) => {
         if (p.totalCalories) row.totalKcal = Math.round(p.totalCalories.kcalSum);
       });
-      await add('sedentary-period', (row, p) => {
+      await optional('sedentary-period', (row, p) => {
         if (p.sedentaryPeriod) row.sedentaryMin = Math.round(parseFloat(p.sedentaryPeriod.durationSum) / 60);
       });
-      // Not covered by the probe: carry on without activity levels if refused.
-      try {
-        await add('active-minutes', (row, p) => {
-          const levels = p.activeMinutes?.activeMinutesRollupByActivityLevel;
-          if (levels) row.activeMinutes = Object.fromEntries(levels.map((l) => [l.activityLevel, Number(l.activeMinutesSum)]));
-        });
-      } catch (e) {
-        if (![400, 403, 404].includes(e.status)) throw e;
-        log(`active minutes unavailable: ${e.message}`);
-      }
+      await optional('active-minutes', (row, p) => {
+        const levels = p.activeMinutes?.activeMinutesRollupByActivityLevel;
+        if (levels) row.activeMinutes = Object.fromEntries(levels.map((l) => [l.activityLevel, Number(l.activeMinutesSum)]));
+      });
+      if (refusals.length === 4) throw refusals[0];
       return [...byDate.values()].filter((row) => Object.keys(row).length > 1);
     },
   };

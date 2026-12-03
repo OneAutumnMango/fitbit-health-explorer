@@ -77,12 +77,13 @@ function sleepSession(point) {
 
 function workout(point) {
   const e = point.exercise;
-  if (!e) return null;
+  const id = point.name || e?.interval?.startTime;
+  if (!e || !id) return null;
   const summary = e.metricsSummary || {};
   const minutes = (duration) => (duration ? Math.round(parseFloat(duration) / 60) : null);
   const zones = summary.heartRateZoneDurations;
   return {
-    id: point.name || e.interval?.startTime,
+    id,
     type: e.exerciseType,
     displayName: e.displayName,
     start: e.interval?.startTime,

@@ -8,6 +8,7 @@ const { addDays } = require('../core/baselines');
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
 const OVERLAP = 120 * MINUTE; // samples can arrive this late
+const MAX_REREAD = 7 * DAY; // how far before its mark a silent type is re-read
 // Intraday data: [fetcher, store method, newestSample kind, name in `failed`].
 const INTRADAY = [
   ['heartRate', 'upsertHrMinutes', 'hr', 'heartRateSamples'],
@@ -155,29 +156,47 @@ async function syncExtras({ store, fetchers, from, today, errors }) {
   for (const [name, task] of Object.entries(tasks)) await attempt(name, errors, task);
 }
 
+// Where to resume a type: just before its newest sample. `mark` is the time up to
+// which it was last fetched completely; it limits the cost of a sensor that has
+// stopped reporting, without cutting short the catch-up after time offline.
+function resumeFrom(newest, mark, yesterday) {
+  const marked = mark ? Date.parse(mark) : null;
+  let start;
+  if (newest) {
+    start = Date.parse(newest) - OVERLAP;
+    if (mark) start = Math.max(start, marked - MAX_REREAD);
+  } else {
+    start = mark ? Math.min(yesterday, marked - OVERLAP) : yesterday;
+  }
+  // Whole minutes, so that a minute is never aggregated from part of its samples.
+  return Math.floor(start / MINUTE) * MINUTE;
+}
+
 // Fetch new samples up to `now`, in chunks of at most a day, each stored before
 // the next is fetched. Once per local day, go back to the start of two days ago.
-// Returns true when that daily re-fetch was due and fully succeeded.
+// Returns true when that daily re-fetch was due and every type either succeeded
+// or is permanently refused.
 async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
   const refresh = store.getSyncState().intradayRefreshed !== today;
   const startOf = (daysAgo) => Date.parse(dayBounds(addDays(today, -daysAgo), timeZone)[0]);
-  let complete = true;
   for (const [fetcher, upsert, kind, name] of INTRADAY) {
-    const newest = store.newestSample(kind);
-    let start = newest
-      ? Math.floor((Date.parse(newest) - OVERLAP) / MINUTE) * MINUTE
-      : startOf(1);
+    const mark = store.getSyncState().intradayMarks?.[kind];
+    let start = resumeFrom(store.newestSample(kind), mark, startOf(1));
     // The earlier of the two, so that no gap is left behind the newest sample.
     if (refresh) start = Math.min(start, startOf(2));
-    const ok = await attempt(name, errors, async () => {
+    await attempt(name, errors, async () => {
       for (let from = start; from < now.getTime(); from += DAY) {
         const to = Math.min(from + DAY, now.getTime());
-        store[upsert](await fetchers[fetcher](new Date(from).toISOString(), new Date(to).toISOString()));
+        const upTo = new Date(to).toISOString();
+        store[upsert](await fetchers[fetcher](new Date(from).toISOString(), upTo));
+        const marks = store.getSyncState().intradayMarks || {};
+        // A re-fetch begins in the past: the mark never moves backwards.
+        if (!(marks[kind] >= upTo)) store.setSyncState({ intradayMarks: { ...marks, [kind]: upTo } });
       }
     });
-    complete = complete && ok;
   }
-  return refresh && complete;
+  const names = INTRADAY.map(([, , , name]) => name);
+  return refresh && errors.filter((e) => names.includes(e.name)).every(isPermanent);
 }
 
 // Fetch the sync window, persist it and rescore. `timeZone` overrides the

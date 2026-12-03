@@ -107,3 +107,35 @@ test('daily totals merge by date', async () => {
   assert.deepEqual(await f.totals('2026-06-22', '2026-06-23'),
     [{ date: '2026-06-22', distanceM: 1500, totalKcal: 2100, sedentaryMin: 600, activeMinutes: { LIGHT: 90 } }]);
 });
+
+test('a workout without an id or start is skipped', () => {
+  assert.equal(p.workout({ exercise: { exerciseType: 'RUN' } }), null);
+  assert.equal(p.workout({ name: 'n', exercise: {} }).id, 'n');
+});
+
+function totalsFetcher(refused, status = 403) {
+  const day = { date: { year: 2026, month: 6, day: 22 } };
+  const replies = {
+    distance: { distance: { millimetersSum: '1500000' } }, 'total-calories': { totalCalories: { kcalSum: 2100 } },
+    'sedentary-period': { sedentaryPeriod: { durationSum: '600s' } }, 'active-minutes': {},
+  };
+  return createFetchers('t', { request: async (_t, _m, path) => {
+    const type = path.split('/')[5];
+    if (refused.includes(type)) throw fail(status);
+    return { rollupDataPoints: [{ civilStartTime: day, ...replies[type] }] };
+  } });
+}
+
+test('totals: a refused type does not lose the others', async () => {
+  for (const [type, key] of [['distance', 'distanceM'], ['total-calories', 'totalKcal'], ['sedentary-period', 'sedentaryMin']]) {
+    const [row] = await totalsFetcher([type]).totals('2026-06-22', '2026-06-23');
+    assert.equal(row[key], undefined);
+    assert.equal(Object.keys(row).length, 3, type);
+  }
+});
+
+test('totals: fails when every type is refused, or on a transient error', async () => {
+  const all = ['distance', 'total-calories', 'sedentary-period', 'active-minutes'];
+  await assert.rejects(totalsFetcher(all).totals('2026-06-22', '2026-06-23'), { status: 403 });
+  await assert.rejects(totalsFetcher(['distance'], 500).totals('2026-06-22', '2026-06-23'), { status: 500 });
+});

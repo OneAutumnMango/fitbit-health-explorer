@@ -374,3 +374,68 @@ test('intraday: each chunk is stored before the next, and a failure keeps the re
   assert.equal(s.newestSample('hr'), '2026-06-20T00:00Z');
   assert.equal(s.getSyncState().intradayRefreshed, undefined);
 });
+
+// ---- intraday marks ----
+const at = (iso) => new Date(iso).getTime();
+
+test('intraday: records how far each type was fetched, also after a partial fetch', async () => {
+  const s = freshStore();
+  await sync(s, extraHealth({ fail: { heartRate: (from) => (from.startsWith('2026-06-21') ? refusal(500) : null) } }).health);
+  assert.deepEqual(s.getSyncState().intradayMarks, {
+    hr: '2026-06-21T00:00:00.000Z', steps: NOW.toISOString(), spo2: NOW.toISOString(),
+  });
+});
+
+test('intraday: a silent sensor is re-read for at most 7 days before its mark', async () => {
+  const s = freshStore();
+  refreshed(s);
+  s.setSyncState({ intradayMarks: { spo2: '2026-06-22T11:00:30.000Z' } });
+  s.upsertSpo2([{ ts: '2026-01-01T09:15:42Z', value: 96 }]);
+  const x = extraHealth();
+  await sync(s, x.health);
+  assert.equal(x.argsOf('spo2')[0][0], '2026-06-15T11:00:00.000Z');
+  assert.equal(x.argsOf('spo2').length, 8);
+});
+
+test('intraday: after weeks offline it still catches up from the newest sample', async () => {
+  const s = freshStore();
+  refreshed(s);
+  s.setSyncState({ intradayMarks: { hr: '2026-06-01T10:00:00.000Z' } });
+  s.upsertHrMinutes([hrRow('2026-06-01T09:00Z')]);
+  const x = extraHealth();
+  await sync(s, x.health);
+  assert.equal(x.argsOf('heartRate')[0][0], '2026-06-01T07:00:00.000Z');
+});
+
+test('intraday: with no samples, starts at the earlier of yesterday and the mark less 2 hours', async () => {
+  const s = freshStore();
+  refreshed(s);
+  s.setSyncState({ intradayMarks: { hr: '2026-06-10T10:00:30.000Z', steps: '2026-06-22T11:00:00.000Z' } });
+  const x = extraHealth();
+  await sync(s, x.health);
+  assert.equal(x.argsOf('heartRate')[0][0], '2026-06-10T08:00:00.000Z');
+  assert.equal(x.argsOf('steps')[0][0], '2026-06-21T00:00:00.000Z');
+});
+
+test('intraday: a permanently refused type counts as done for the daily re-fetch', async () => {
+  const s = freshStore();
+  const r = await sync(s, extraHealth({ fail: { spo2: refusal(403) } }).health);
+  assert.deepEqual(r.failed, ['spo2Samples']);
+  assert.equal(s.getSyncState().intradayRefreshed, '2026-06-22');
+  assert.equal(s.getSyncState().lastSyncedDate, '2026-06-22');
+  assert.equal(s.getSyncState().intradayMarks.spo2, undefined);
+});
+
+test('intraday: a 25-hour day is covered by contiguous chunks of at most 24 hours', async () => {
+  const s = freshStore();
+  const now = new Date('2026-10-27T12:00:00Z');
+  const x = extraHealth();
+  await runSync({ store: s, accessToken: 't', health: x.health, now, timeZone: 'Europe/London' });
+  const chunks = x.argsOf('heartRate');
+  assert.equal(chunks[0][0], '2026-10-24T23:00:00.000Z');
+  assert.equal(chunks.at(-1)[1], now.toISOString());
+  chunks.forEach(([from, to], i) => {
+    assert.ok(at(to) > at(from) && at(to) - at(from) <= 24 * HOUR);
+    if (i) assert.equal(from, chunks[i - 1][1]);
+  });
+});
