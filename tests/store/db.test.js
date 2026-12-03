@@ -3,7 +3,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { DatabaseSync } = require('node:sqlite');
 const { DataStore } = require('../../src/store/db');
+const parsers = require('../../src/google/parsers');
 
 function freshStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-store-'));
@@ -73,4 +75,138 @@ test('same date twice does not duplicate', () => {
   const s = freshStore();
   s.upsertDailyMetric('2026-06-22', { steps: 1 }); s.upsertDailyMetric('2026-06-22', { steps: 2 });
   assert.deepEqual(s.getAllMetrics().map((m) => m.steps), [2]);
+});
+
+const hr = (minute, avg = 60) => ({ minute, avg, min: avg - 1, max: avg + 1, n: 3 });
+
+test('intraday upserts never duplicate and return parser row shapes', () => {
+  const s = freshStore();
+  for (const avg of [60, 70]) {
+    s.upsertHrMinutes([hr('2026-06-22T10:00Z', avg)]);
+    s.upsertStepMinutes([{ minute: '2026-06-22T10:00Z', steps: avg }]);
+    s.upsertSpo2([{ ts: '2026-06-22T10:00:00Z', value: avg }]);
+  }
+  const all = ['2026-06-22T00:00:00Z', '2026-06-23T00:00:00Z'];
+  assert.deepEqual(s.getHrMinutes(...all), [hr('2026-06-22T10:00Z', 70)]);
+  assert.deepEqual(s.getStepMinutes(...all), [{ minute: '2026-06-22T10:00Z', steps: 70 }]);
+  assert.deepEqual(s.getSpo2(...all), [{ ts: '2026-06-22T10:00:00Z', value: 70 }]);
+});
+
+test('intraday ranges are half-open for any instant format', () => {
+  const s = freshStore();
+  const times = ['09:59', '10:00', '10:01'];
+  s.upsertHrMinutes(times.map((t) => hr(`2026-06-22T${t}Z`)));
+  s.upsertStepMinutes(times.map((t) => ({ minute: `2026-06-22T${t}Z`, steps: 1 })));
+  s.upsertSpo2(times.map((t) => ({ ts: `2026-06-22T${t}:00Z`, value: 97 })));
+  for (const suffix of ['Z', ':00Z', ':00.000Z']) {
+    const range = [`2026-06-22T10:00${suffix}`, `2026-06-22T10:01${suffix}`];
+    assert.deepEqual(s.getHrMinutes(...range).map((r) => r.minute), ['2026-06-22T10:00Z']);
+    assert.deepEqual(s.getStepMinutes(...range).map((r) => r.minute), ['2026-06-22T10:00Z']);
+    assert.deepEqual(s.getSpo2(...range).map((r) => r.ts), ['2026-06-22T10:00:00Z']);
+  }
+  // A bound part-way through a minute excludes the earlier instant.
+  assert.deepEqual(s.getHrMinutes('2026-06-22T10:00:30Z', '2026-06-22T10:01:30Z').map((r) => r.minute), ['2026-06-22T10:01Z']);
+});
+
+test('newestSample per kind', () => {
+  const s = freshStore();
+  for (const kind of ['hr', 'steps', 'spo2']) assert.equal(s.newestSample(kind), null);
+  s.upsertHrMinutes([hr('2026-06-22T10:01Z'), hr('2026-06-22T10:00Z')]);
+  s.upsertStepMinutes([{ minute: '2026-06-22T11:00Z', steps: 1 }]);
+  s.upsertSpo2([{ ts: '2026-06-22T12:00:00Z', value: 97 }]);
+  assert.equal(s.newestSample('hr'), '2026-06-22T10:01Z');
+  assert.equal(s.newestSample('steps'), '2026-06-22T11:00Z');
+  assert.equal(s.newestSample('spo2'), '2026-06-22T12:00:00Z');
+});
+
+test('intraday bulk upsert is atomic', () => {
+  const s = freshStore();
+  assert.throws(() => s.upsertStepMinutes([{ minute: '2026-06-22T10:00Z', steps: 1 }, { minute: '2026-06-22T10:01Z', steps: {} }]));
+  assert.equal(s.newestSample('steps'), null);
+});
+
+test('sleep sessions are dated by local end and returned oldest first', () => {
+  const s = freshStore();
+  const night = parsers.sleepSession({ sleep: { interval: { startTime: '2026-06-21T10:00:00Z', endTime: '2026-06-21T18:00:00Z' }, metadata: { mainSleep: true } } });
+  const nap = parsers.sleepSession({ sleep: { interval: { startTime: '2026-06-20T01:00:00Z', endTime: '2026-06-20T02:00:00Z' }, metadata: { nap: true } } });
+  const open = parsers.sleepSession({ sleep: { interval: { startTime: '2026-06-21T20:00:00Z' } } });
+  s.upsertSleepSessions([night, nap, open], 'Pacific/Auckland');
+  s.upsertSleepSessions([night], 'Pacific/Auckland');
+  const got = s.getSleepSessions('2026-06-20', '2026-06-22');
+  assert.deepEqual(got.map((x) => [x.date, x.start]), [['2026-06-20', nap.start], ['2026-06-22', night.start]]);
+  assert.equal(got[1].main, true);
+  assert.equal(s.getSleepSessions('2026-06-22', '2026-06-22').length, 1);
+  assert.deepEqual(s.db.prepare('SELECT is_main FROM sleep_sessions ORDER BY start').all().map((r) => r.is_main), [0, 1]);
+});
+
+test('workouts upsert, page newest first and count', () => {
+  const s = freshStore();
+  const make = (id, day) => parsers.workout({ name: id, exercise: { interval: { startTime: `2026-06-${day}T10:00:00Z` } } });
+  s.upsertWorkouts([make('a', '20'), make('c', '22'), make('b', '21')]);
+  s.upsertWorkouts([make('a', '20')]);
+  assert.equal(s.countWorkouts(), 3);
+  assert.deepEqual(s.getWorkouts().map((w) => w.id), ['c', 'b', 'a']);
+  assert.deepEqual(s.getWorkouts({ limit: 1, offset: 1 }).map((w) => w.id), ['b']);
+});
+
+test('body upsert never overwrites a value with null', () => {
+  const s = freshStore();
+  const ts = '2026-06-22T10:00:00Z';
+  s.upsertBody([{ ts, weightKg: 80, heightCm: null }, { ts, weightKg: null, heightCm: 180 }]);
+  s.upsertBody([{ ts: '2026-06-01T10:00:00Z', weightKg: 81, heightCm: null }, { ts, weightKg: null, heightCm: null }]);
+  assert.deepEqual(s.getBody(), [
+    { ts: '2026-06-01T10:00:00Z', weightKg: 81, heightCm: null },
+    { ts, weightKg: 80, heightCm: 180 },
+  ]);
+  assert.deepEqual(s.getBody(ts).map((r) => r.ts), [ts]);
+});
+
+test('ecg and irregular rhythm upsert, newest first', () => {
+  const s = freshStore();
+  const rows = [{ id: 'a', start: '2026-06-20T10:00:00Z' }, { id: 'b', start: '2026-06-21T10:00:00Z' }];
+  for (let i = 0; i < 2; i++) { s.upsertEcg(rows); s.upsertIrn(rows); }
+  assert.deepEqual(s.getEcg(), [rows[1], rows[0]]);
+  assert.deepEqual(s.getIrn(), [rows[1], rows[0]]);
+});
+
+function fillAll(s) {
+  s.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  s.upsertHrMinutes([hr('2026-06-22T10:00Z')]);
+  s.upsertStepMinutes([{ minute: '2026-06-22T10:00Z', steps: 1 }]);
+  s.upsertSpo2([{ ts: '2026-06-22T10:00:00Z', value: 97 }]);
+  s.upsertSleepSessions([{ start: '2026-06-21T22:00:00Z', end: '2026-06-22T06:00:00Z', nap: false }], 'UTC');
+  s.upsertWorkouts([{ id: 'w', start: '2026-06-22T10:00:00Z' }]);
+  s.upsertBody([{ ts: '2026-06-22T10:00:00Z', weightKg: 80, heightCm: null }]);
+  s.upsertEcg([{ id: 'e', start: '2026-06-22T10:00:00Z' }]);
+  s.upsertIrn([{ id: 'i', start: '2026-06-22T10:00:00Z' }]);
+}
+const NEW_KEYS = ['intradayHr', 'intradaySteps', 'intradaySpo2', 'sleepSessions', 'workouts', 'body', 'ecg', 'irn'];
+
+test('exportAll includes the new tables and reset clears them', () => {
+  const s = freshStore();
+  fillAll(s);
+  for (const key of NEW_KEYS) assert.equal(s.exportAll()[key].length, 1, key);
+  s.reset();
+  for (const key of NEW_KEYS) assert.equal(s.exportAll()[key].length, 0, key);
+  assert.deepEqual(s.exportAll().dailyMetrics, {});
+});
+
+test('an existing database upgrades in place', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-store-'));
+  const old = new DatabaseSync(path.join(dir, 'health.db'));
+  old.exec(`
+    CREATE TABLE daily (date TEXT PRIMARY KEY, json TEXT);
+    CREATE TABLE scores (date TEXT PRIMARY KEY, json TEXT);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, json TEXT);
+    INSERT INTO daily VALUES ('2026-06-22', '{"date":"2026-06-22","hrv":50}');
+    INSERT INTO scores VALUES ('2026-06-22', '{"date":"2026-06-22","recovery":72}');
+    INSERT INTO settings VALUES ('maxHeartRate', '186');
+  `);
+  old.close();
+  const s = new DataStore({ dir }).init();
+  assert.equal(s.getDailyMetric('2026-06-22').hrv, 50);
+  assert.equal(s.getScores('2026-06-22').recovery, 72);
+  assert.equal(s.getSetting('maxHeartRate'), 186);
+  fillAll(s);
+  assert.equal(s.countWorkouts(), 1);
 });

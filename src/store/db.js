@@ -1,8 +1,10 @@
 // db.js — local persistence (SQLite via node:sqlite) for daily metrics, scores,
-// settings and sync state. Each row holds one JSON document.
+// settings, sync state, intraday samples and event records. Documents are stored
+// as JSON; samples and body measurements as columns.
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { localDate } = require('../core/dates');
 
 const DEFAULT_SETTINGS = {
   baselineWindowDays: 30,
@@ -15,6 +17,23 @@ const DEFAULT_SETTINGS = {
 };
 
 const SYNC_KEY = '_sync';
+
+const TABLES = [
+  'daily', 'scores', 'settings', 'intraday_hr', 'intraday_steps', 'intraday_spo2',
+  'sleep_sessions', 'workouts', 'body', 'ecg', 'irn',
+];
+const SAMPLES = {
+  hr: { table: 'intraday_hr', key: 'minute' },
+  steps: { table: 'intraday_steps', key: 'minute' },
+  spo2: { table: 'intraday_spo2', key: 'ts' },
+};
+
+// A range bound rounded up to the stored precision, without the 'Z', so that
+// plain string comparison against stored instants is half-open and uses the key.
+function bound(instant, unitMs) {
+  const rounded = new Date(Math.ceil(Date.parse(instant) / unitMs) * unitMs);
+  return rounded.toISOString().slice(0, unitMs === 60000 ? 16 : 19);
+}
 
 class DataStore {
   constructor(opts = {}) {
@@ -31,6 +50,14 @@ class DataStore {
       CREATE TABLE IF NOT EXISTS daily (date TEXT PRIMARY KEY, json TEXT);
       CREATE TABLE IF NOT EXISTS scores (date TEXT PRIMARY KEY, json TEXT);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, json TEXT);
+      CREATE TABLE IF NOT EXISTS intraday_hr (minute TEXT PRIMARY KEY, avg REAL, min REAL, max REAL, n INTEGER);
+      CREATE TABLE IF NOT EXISTS intraday_steps (minute TEXT PRIMARY KEY, steps INTEGER);
+      CREATE TABLE IF NOT EXISTS intraday_spo2 (ts TEXT PRIMARY KEY, value REAL);
+      CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, "end" TEXT, date TEXT, is_main INTEGER, json TEXT);
+      CREATE TABLE IF NOT EXISTS workouts (id TEXT PRIMARY KEY, start TEXT, json TEXT);
+      CREATE TABLE IF NOT EXISTS body (ts TEXT PRIMARY KEY, weight_kg REAL, height_cm REAL);
+      CREATE TABLE IF NOT EXISTS ecg (id TEXT PRIMARY KEY, start TEXT, json TEXT);
+      CREATE TABLE IF NOT EXISTS irn (id TEXT PRIMARY KEY, start TEXT, json TEXT);
     `);
     return this;
   }
@@ -124,6 +151,105 @@ class DataStore {
   getScores(date) { return this._get('scores', 'date', date); }
   getScoresRange(startDate, endDate) { return this._range('scores', startDate, endDate); }
 
+  // Run one prepared statement for every row, all or nothing.
+  _insertAll(sql, rows, values) {
+    const statement = this.db.prepare(sql);
+    this._transaction(() => {
+      for (const row of rows) statement.run(...values(row));
+    });
+  }
+
+  _samples(kind, columns, unitMs, from, to) {
+    const { table, key } = SAMPLES[kind];
+    return this.db.prepare(
+      `SELECT ${columns} FROM ${table} WHERE ${key} >= ? AND ${key} < ? ORDER BY ${key}`
+    ).all(bound(from, unitMs), bound(to, unitMs)).map((row) => ({ ...row }));
+  }
+
+  // ---- intraday samples ----
+  upsertHrMinutes(rows) {
+    this._insertAll(
+      `INSERT INTO intraday_hr (minute, avg, min, max, n) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(minute) DO UPDATE SET avg = excluded.avg, min = excluded.min, max = excluded.max, n = excluded.n`,
+      rows, (r) => [r.minute, r.avg, r.min, r.max, r.n]);
+  }
+  upsertStepMinutes(rows) {
+    this._insertAll(
+      `INSERT INTO intraday_steps (minute, steps) VALUES (?, ?)
+       ON CONFLICT(minute) DO UPDATE SET steps = excluded.steps`,
+      rows, (r) => [r.minute, r.steps]);
+  }
+  upsertSpo2(rows) {
+    this._insertAll(
+      `INSERT INTO intraday_spo2 (ts, value) VALUES (?, ?)
+       ON CONFLICT(ts) DO UPDATE SET value = excluded.value`,
+      rows, (r) => [r.ts, r.value]);
+  }
+
+  // Instants [from, to), sorted ascending.
+  getHrMinutes(from, to) { return this._samples('hr', 'minute, avg, min, max, n', 60000, from, to); }
+  getStepMinutes(from, to) { return this._samples('steps', 'minute, steps', 60000, from, to); }
+  getSpo2(from, to) { return this._samples('spo2', 'ts, value', 1000, from, to); }
+
+  // Timestamp of the latest stored sample of 'hr', 'steps' or 'spo2', or null.
+  newestSample(kind) {
+    const { table, key } = SAMPLES[kind];
+    return this.db.prepare(`SELECT MAX(${key}) AS newest FROM ${table}`).get().newest;
+  }
+
+  // ---- sleep sessions ----
+  // A session belongs to the local date on which it ended.
+  upsertSleepSessions(sessions, timeZone) {
+    this._insertAll(
+      `INSERT INTO sleep_sessions (start, "end", date, is_main, json) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(start) DO UPDATE SET "end" = excluded."end", date = excluded.date,
+         is_main = excluded.is_main, json = excluded.json`,
+      sessions.filter((s) => s.start && s.end),
+      (s) => [s.start, s.end, localDate(s.end, timeZone || 'UTC'), s.nap ? 0 : 1, JSON.stringify(s)]);
+  }
+  // Inclusive date range, oldest first.
+  getSleepSessions(fromDate, toDate) {
+    return this.db.prepare(
+      'SELECT date, json FROM sleep_sessions WHERE date >= ? AND date <= ? ORDER BY date, start'
+    ).all(fromDate || '', toDate || '9999-99-99').map((row) => ({ ...JSON.parse(row.json), date: row.date }));
+  }
+
+  // ---- workouts, ECG, irregular rhythm ----
+  _upsertEvents(table, rows) {
+    this._insertAll(
+      `INSERT INTO ${table} (id, start, json) VALUES (?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET start = excluded.start, json = excluded.json`,
+      rows, (r) => [r.id, r.start ?? null, JSON.stringify(r)]);
+  }
+  // Newest first; a limit of -1 means all.
+  _events(table, limit = -1, offset = 0) {
+    return this.db.prepare(`SELECT json FROM ${table} ORDER BY start DESC LIMIT ? OFFSET ?`)
+      .all(limit, offset).map((row) => JSON.parse(row.json));
+  }
+  upsertWorkouts(rows) { this._upsertEvents('workouts', rows); }
+  getWorkouts({ limit = 50, offset = 0 } = {}) { return this._events('workouts', limit, offset); }
+  countWorkouts() { return this.db.prepare('SELECT COUNT(*) AS n FROM workouts').get().n; }
+  upsertEcg(rows) { this._upsertEvents('ecg', rows); }
+  getEcg() { return this._events('ecg'); }
+  upsertIrn(rows) { this._upsertEvents('irn', rows); }
+  getIrn() { return this._events('irn'); }
+
+  // ---- body measurements ----
+  // Weight and height may arrive separately: null never overwrites a value.
+  upsertBody(rows) {
+    this._insertAll(
+      `INSERT INTO body (ts, weight_kg, height_cm) VALUES (?, ?, ?)
+       ON CONFLICT(ts) DO UPDATE SET weight_kg = COALESCE(excluded.weight_kg, weight_kg),
+         height_cm = COALESCE(excluded.height_cm, height_cm)`,
+      rows, (r) => [r.ts, r.weightKg ?? null, r.heightCm ?? null]);
+  }
+  // Oldest first, optionally from an instant onwards.
+  getBody(fromInstant) {
+    return this.db.prepare(
+      'SELECT ts, weight_kg AS weightKg, height_cm AS heightCm FROM body WHERE ts >= ? ORDER BY ts'
+    ).all(fromInstant ? bound(fromInstant, 1000) : '').map((row) => ({ ...row }));
+  }
+
   // ---- sync bookkeeping ----
   getSyncState() {
     return { lastSyncedDate: null, lastSyncAt: null, ...this._get('settings', 'key', SYNC_KEY) };
@@ -142,9 +268,17 @@ class DataStore {
       dailyMetrics: byDate(this.getAllMetrics()),
       scores: byDate(this.getScoresRange()),
       sync: this.getSyncState(),
+      intradayHr: this.getHrMinutes('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
+      intradaySteps: this.getStepMinutes('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
+      intradaySpo2: this.getSpo2('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
+      sleepSessions: this.getSleepSessions(),
+      workouts: this._events('workouts'),
+      body: this.getBody(),
+      ecg: this.getEcg(),
+      irn: this.getIrn(),
     };
   }
-  reset() { this.db.exec('DELETE FROM daily; DELETE FROM scores; DELETE FROM settings;'); }
+  reset() { this.db.exec(TABLES.map((table) => `DELETE FROM ${table};`).join(' ')); }
 }
 
 // Singleton convenience (most callers want one shared store).
