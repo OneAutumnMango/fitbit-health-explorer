@@ -78,10 +78,10 @@ Tasks 1–6 created files at the root; Task 6A moves them. Tasks 7–9 use the p
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Install dependencies and record the baseline** before changing code.
+- [x] **Step 1: Install dependencies and record the baseline** before changing code.
   Run: `docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim sh -c "npm install --ignore-scripts && npm test"`
   Expected: all existing tests pass. If any fail, stop and report.
-- [ ] **Step 2: Write failing tests.** Move `tests/data-store.test.js` to `tests/db.test.js`, import `../db`, delete the `journal CRUD` test (journal is not carried over, per spec), and add:
+- [x] **Step 2: Write failing tests.** Move `tests/data-store.test.js` to `tests/db.test.js`, import `../db`, delete the `journal CRUD` test (journal is not carried over, per spec), and add:
 
 ```js
 test('data lives in health.db', () => {
@@ -100,10 +100,10 @@ test('same date twice does not duplicate', () => {
 });
 ```
 
-- [ ] **Step 3:** Run `$T`. Expected: FAIL, `Cannot find module '../db'`.
-- [ ] **Step 4: Implement `db.js`** with `DatabaseSync` from `node:sqlite`. Tables: `daily(date TEXT PRIMARY KEY, json TEXT)`, `scores(date TEXT PRIMARY KEY, json TEXT)`, `settings(key TEXT PRIMARY KEY, json TEXT)`; sync state is stored under settings key `_sync` and excluded from `getSettings()`. Defaults come from `DEFAULT_SETTINGS`. Default dir: `process.env.DATA_DIR || ./data`. Bulk upsert runs in one transaction.
-- [ ] **Step 5:** Run `$T`. Expected: PASS.
-- [ ] **Step 6: Commit** `git add -A db.js data-store.js insights.js sync.js tests package.json package-lock.json && git commit -m "feat: replace JSON store with SQLite"`
+- [x] **Step 3:** Run `$T`. Expected: FAIL, `Cannot find module '../db'`.
+- [x] **Step 4: Implement `db.js`** with `DatabaseSync` from `node:sqlite`. Tables: `daily(date TEXT PRIMARY KEY, json TEXT)`, `scores(date TEXT PRIMARY KEY, json TEXT)`, `settings(key TEXT PRIMARY KEY, json TEXT)`; sync state is stored under settings key `_sync` and excluded from `getSettings()`. Defaults come from `DEFAULT_SETTINGS`. Default dir: `process.env.DATA_DIR || ./data`. Bulk upsert runs in one transaction.
+- [x] **Step 5:** Run `$T`. Expected: PASS.
+- [x] **Step 6: Commit** `git add -A db.js data-store.js insights.js sync.js tests package.json package-lock.json && git commit -m "feat: replace JSON store with SQLite"`
 
 ### Task 2: Config
 
@@ -117,7 +117,7 @@ test('same date twice does not duplicate', () => {
 
 **Does NOT cover:** whether the redirect URL is registered with Google or reachable.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```js
 test('defaults', () => {
@@ -136,10 +136,10 @@ test('rejects bad time zone', () => assert.throws(() => loadConfig({ TZ: 'Mars/B
 
 A path of `/` or one equal to a static file would shadow the UI, so both are rejected.
 
-- [ ] **Step 2:** Run `$T`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** reading `PORT`, `HOST`, `DATA_DIR` (default `./data`), `OAUTH_REDIRECT_URI`, `TZ`. An empty string counts as unset. Reserved static paths: `/index.html`, `/styles.css`, `/renderer.js`, `/api.js`.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add config.js tests/config.test.js && git commit -m "feat: environment config"`
+- [x] **Step 2:** Run `$T`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement** reading `PORT`, `HOST`, `DATA_DIR` (default `./data`), `OAUTH_REDIRECT_URI`, `TZ`. An empty string counts as unset. Reserved static paths: `/index.html`, `/styles.css`, `/renderer.js`, `/api.js`.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add config.js tests/config.test.js && git commit -m "feat: environment config"`
 
 ### Task 3: Time-zone dates
 
@@ -151,7 +151,7 @@ A path of `/` or one equal to a static file would shadow the UI, so both are rej
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```js
 test('localDate crosses midnight both ways', () => {
@@ -172,10 +172,10 @@ test('longest session wins when a nap shares the date', () => {
 });
 ```
 
-- [ ] **Step 2:** Run `$T`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement** `localDate` with `Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'})`. In `buildRecords`, replace `s.end.slice(0, 10)` and keep the longest session per date regardless of input order.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add dates.js baselines.js sync.js tests && git commit -m "fix: group days by user time zone"`
+- [x] **Step 2:** Run `$T`. Expected: the new tests FAIL.
+- [x] **Step 3: Implement** `localDate` with `Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'})`. In `buildRecords`, replace `s.end.slice(0, 10)` and keep the longest session per date regardless of input order.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add dates.js baselines.js sync.js tests && git commit -m "fix: group days by user time zone"`
 
 ### Task 4: API client without Electron
 
@@ -189,7 +189,7 @@ test('longest session wins when a nap shares the date', () => {
 
 **Does NOT cover:** pagination and retry (phase 2).
 
-- [ ] **Step 1: Failing tests** using a fake `request` that records calls and returns `{}`:
+- [x] **Step 1: Failing tests** using a fake `request` that records calls and returns `{}`:
 
 ```js
 test('roll-up range covers local today', async () => {
@@ -210,10 +210,10 @@ test('one failing metric does not fail the dashboard', async () => { /* fake thr
 
 The second and fourth tests use the same `getDashboard` call shape as the first. The range end is the day after local today, treating the end as exclusive; Task 9 confirms this against the real account.
 
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Delete all OAuth, token and `electron` code (it moves to Task 6). Range = `days` calendar dates ending local today. Sleep `pageSize` = `Math.max(days * 3, 10)`. `getTimeZone` reads `timeZone` from `GET /v4/users/me/settings`, returning `null` if absent or on error.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add health-client.js tests/health-client.test.js && git commit -m "refactor: API client takes token and time zone"`
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement.** Delete all OAuth, token and `electron` code (it moves to Task 6). Range = `days` calendar dates ending local today. Sleep `pageSize` = `Math.max(days * 3, 10)`. `getTimeZone` reads `timeZone` from `GET /v4/users/me/settings`, returning `null` if absent or on error.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add health-client.js tests/health-client.test.js && git commit -m "refactor: API client takes token and time zone"`
 
 ### Task 5: Sync, read model and scheduler
 
@@ -231,7 +231,7 @@ The second and fourth tests use the same `getDashboard` call shape as the first.
 
 **Does NOT cover:** intraday data, backfill past 90 days, rate-limit backoff (phase 2).
 
-- [ ] **Step 1: Failing tests.** Replace the four `computeSyncWindow` tests and remove `refreshAndGetInsights`/`trimDashboard` usage:
+- [x] **Step 1: Failing tests.** Replace the four `computeSyncWindow` tests and remove `refreshAndGetInsights`/`trimDashboard` usage:
 
 ```js
 // never synced -> 90 days
@@ -248,10 +248,10 @@ assert.equal(computeSyncWindow(s, { today: '2026-06-22' }).days, 13);
 
 Scheduler: two `runNow()` calls while one is pending invoke `run` once and resolve together; a rejecting `run` sets `status().lastError`, and the next `runNow()` runs again; `start()` runs immediately and again after `intervalMs` (use `mock.timers`).
 
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Window start = earlier of `today-2` and `lastSyncedDate`, never before `today-89`. Effective zone = `timeZone || fetched || stored 'timeZone' || 'UTC'`. `runSync` also saves `profile`, `lastExercise` (only when not errored), `device`, then `scoring.recomputeAll(store)`. `insights.js` loses all network code. The scheduler never lets a rejection escape the timer.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add sync.js insights.js scheduler.js tests && git commit -m "feat: scheduled incremental sync"`
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement.** Window start = earlier of `today-2` and `lastSyncedDate`, never before `today-89`. Effective zone = `timeZone || fetched || stored 'timeZone' || 'UTC'`. `runSync` also saves `profile`, `lastExercise` (only when not errored), `device`, then `scoring.recomputeAll(store)`. `insights.js` loses all network code. The scheduler never lets a rejection escape the timer.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add sync.js insights.js scheduler.js tests && git commit -m "feat: scheduled incremental sync"`
 
 ### Task 6: Google connection
 
@@ -265,7 +265,7 @@ Scheduler: two `runNow()` calls while one is pending invoke `run` once and resol
 
 **Does NOT cover:** multiple accounts; reconnecting a different account keeps the earlier account's data.
 
-- [ ] **Step 1: Failing tests** with a temp dir and fake `OAuth2Client`:
+- [x] **Step 1: Failing tests** with a temp dir and fake `OAuth2Client`:
   - no `credentials.json`: `status()` is `{hasCredentials:false, connected:false, needsReconnect:false}`, `startUrl()` throws `/credentials\.json/`
   - corrupt `token.json`: `connected:false`, no throw
   - `startUrl()` passes a random `state` of at least 32 hex chars, `access_type:'offline'`, `scope: SCOPES`, and `redirectUri`
@@ -275,10 +275,10 @@ Scheduler: two `runNow()` calls while one is pending invoke `run` once and resol
   - a refresh response lacking `refresh_token` keeps the old one
   - refresh failing with `invalid_grant` sets `needsReconnect:true`; a network error does not
   - `disconnect()` removes `token.json`
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `state` from `crypto.randomBytes(32)`, one outstanding value, compared then cleared. Refresh when expiry is under 60 s away. Accept `installed` or `web` credentials. Never log codes or tokens.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add auth.js tests/auth.test.js && git commit -m "feat: web OAuth flow"`
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement.** `state` from `crypto.randomBytes(32)`, one outstanding value, compared then cleared. Refresh when expiry is under 60 s away. Accept `installed` or `web` credentials. Never log codes or tokens.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add auth.js tests/auth.test.js && git commit -m "feat: web OAuth flow"`
 
 ### Task 6A: Restructure into folders (next, before Task 7)
 
@@ -302,11 +302,11 @@ docs/images/preview.png
 The store folder is not called `data` because `.gitignore` ignores every `data/` directory.
 `main.js` and `preload.js` stay at the root until Task 8 deletes them.
 
-- [ ] **Step 1:** Run `$T`. Expected: 70 pass.
-- [ ] **Step 2:** Move one folder at a time with `git mv` (store, core, google, sync, server), update `require` paths, and run `$T` after each. Expected: 70 pass, assertions unchanged.
-- [ ] **Step 3:** Move the three page files to `public/` and `preview.png` to `docs/images/`; update the README image link.
-- [ ] **Step 4:** Run `$T`, then check that `git ls-files '*.js'` lists no root file except `main.js` and `preload.js`.
-- [ ] **Step 5: Commit** `refactor: organise source into folders`
+- [x] **Step 1:** Run `$T`. Expected: 70 pass.
+- [x] **Step 2:** Move one folder at a time with `git mv` (store, core, google, sync, server), update `require` paths, and run `$T` after each. Expected: 70 pass, assertions unchanged.
+- [x] **Step 3:** Move the three page files to `public/` and `preview.png` to `docs/images/`; update the README image link.
+- [x] **Step 4:** Run `$T`, then check that `git ls-files '*.js'` lists no root file except `main.js` and `preload.js`.
+- [x] **Step 5: Commit** `refactor: organise source into folders`
 
 ---
 
@@ -329,7 +329,7 @@ The store folder is not called `data` because `.gitignore` ignores every `data/`
 
 **Does NOT cover:** authentication, TLS, DNS-rebinding protection (spec §8).
 
-- [ ] **Step 1: Failing tests** on an ephemeral port with fake `auth` and `scheduler`:
+- [x] **Step 1: Failing tests** on an ephemeral port with fake `auth` and `scheduler`:
   - each POST route without `application/json` → 415 and no side effect
   - no response carries `access-control-allow-origin`
   - `GET /../db.js`, `/%2e%2e/auth.js`, `/data/token.json` → 404
@@ -340,10 +340,10 @@ The store folder is not called `data` because `.gitignore` ignores every `data/`
   - body over 10 KB → 413; invalid JSON → 400
   - `POST /api/sync` when disconnected → `{success:false}` and no run
   - an internal throw → 500 `{success:false, message}`; server keeps serving
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Static files from a fixed map: `/`, `/styles.css`, `/renderer.js`, `/api.js`. Under `require.main === module`: build the real parts and start the scheduler. Its `run` is a no-op when not connected or `needsReconnect`, otherwise `runSync({store, accessToken: await auth.getAccessToken(), health, timeZone: config.timeZone})`. A bad config prints the message and exits 1.
-- [ ] **Step 4:** Run `$T`. Expected: PASS.
-- [ ] **Step 5: Commit** `git add src/server/server.js tests/server/server.test.js package.json && git commit -m "feat: HTTP server and API"`
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement.** Static files from a fixed map: `/`, `/styles.css`, `/renderer.js`, `/api.js`. Under `require.main === module`: build the real parts and start the scheduler. Its `run` is a no-op when not connected or `needsReconnect`, otherwise `runSync({store, accessToken: await auth.getAccessToken(), health, timeZone: config.timeZone})`. A bad config prints the message and exits 1.
+- [x] **Step 4:** Run `$T`. Expected: PASS.
+- [x] **Step 5: Commit** `git add src/server/server.js tests/server/server.test.js package.json && git commit -m "feat: HTTP server and API"`
 
 ### Task 8: Browser UI
 
@@ -357,9 +357,9 @@ The store folder is not called `data` because `.gitignore` ignores every `data/`
 
 **Does NOT cover:** tabs and new views (phase 4).
 
-- [ ] **Step 1: Failing tests** with a fake `fetch`: `getInsights({days:7})` POSTs `/api/sync` with JSON content type and then GETs `/api/insights?days=7`; if sync returns `{success:false, message:'m'}` it returns that; a rejected fetch returns `{success:false, message}`.
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 1: Failing tests** with a fake `fetch`: `getInsights({days:7})` POSTs `/api/sync` with JSON content type and then GETs `/api/insights?days=7`; if sync returns `{success:false, message:'m'}` it returns that; a rejected fetch returns `{success:false, message}`.
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Load `api.js` before `renderer.js`.
   - Page load and range changes call only `getCachedInsights` and `getTrends`; only the button syncs. Button text `Refresh now`.
   - While `status().running`, or connected with no data yet, show "Updating…" and poll status every 5 s, then repaint. Otherwise poll every 60 s and repaint when `lastSyncAt` changes.
@@ -367,9 +367,9 @@ The store folder is not called `data` because `.gitignore` ignores every `data/`
   - Banners: no credentials → "Add credentials.json to the data folder"; `needsReconnect` → "Google connection expired. Reconnect." with the dashboard still visible; `failed.length` → "Some data could not be updated: <names>".
   - Remove the raw JSON `<details>` panel and `set-theme` call. Remove all `-webkit-app-region` rules; header padding becomes `0 20px`.
   - Keep the CSP meta tag; add no inline script or style.
-- [ ] **Step 4:** Run `$T`. Expected: PASS. Then `grep -rn "electron\|ipcRenderer\|app-region\|raw-json" --include=*.js --include=*.html --include=*.css --exclude-dir=node_modules .` prints nothing.
-- [ ] **Step 5:** Refresh the lockfile: `docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim npm install`.
-- [ ] **Step 6: Commit** `git add -A public main.js preload.js package.json package-lock.json tests/public/api.test.js && git commit -m "feat: browser dashboard, remove Electron"`
+- [x] **Step 4:** Run `$T`. Expected: PASS. Then `grep -rn "electron\|ipcRenderer\|app-region\|raw-json" --include=*.js --include=*.html --include=*.css --exclude-dir=node_modules .` prints nothing.
+- [x] **Step 5:** Refresh the lockfile: `docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim npm install`.
+- [x] **Step 6: Commit** `git add -A public main.js preload.js package.json package-lock.json tests/public/api.test.js && git commit -m "feat: browser dashboard, remove Electron"`
 
 ### Task 9: Docker, probe, README and real-account check
 
@@ -381,10 +381,10 @@ The store folder is not called `data` because `.gitignore` ignores every `data/`
 
 **Security flag:** `security`
 
-- [ ] **Step 1: Failing test:** `redact({a:'me@x.com', n:72.4, d:[{deviceId:'abc'}]})` returns the same keys and array lengths, strings replaced by `'x'` except ISO dates/timestamps and ALL_CAPS enums, numbers replaced by `1`.
-- [ ] **Step 2:** Run `$T`. Expected: FAIL.
-- [ ] **Step 3: Implement `scripts/probe.js`.** For each of `heart-rate`, `steps`, `oxygen-saturation`, `daily-sleep-temperature-derivations`, `weight`, `height`, `sleep`, `daily-heart-rate-variability`, `electrocardiogram`, `irregular-rhythm-notification` (list, `pageSize=3`), `distance`, `total-calories`, `sedentary-period` (dailyRollUp, last 2 days), `/v4/users/me/pairedDevices`, `/v4/users/me/settings`: write the redacted response or error status and message. Print one OK/FAIL line per item.
-- [ ] **Step 4:** Write the deployment files:
+- [x] **Step 1: Failing test:** `redact({a:'me@x.com', n:72.4, d:[{deviceId:'abc'}]})` returns the same keys and array lengths, strings replaced by `'x'` except ISO dates/timestamps and ALL_CAPS enums, numbers replaced by `1`.
+- [x] **Step 2:** Run `$T`. Expected: FAIL.
+- [x] **Step 3: Implement `scripts/probe.js`.** For each of `heart-rate`, `steps`, `oxygen-saturation`, `daily-sleep-temperature-derivations`, `weight`, `height`, `sleep`, `daily-heart-rate-variability`, `electrocardiogram`, `irregular-rhythm-notification` (list, `pageSize=3`), `distance`, `total-calories`, `sedentary-period` (dailyRollUp, last 2 days), `/v4/users/me/pairedDevices`, `/v4/users/me/settings`: write the redacted response or error status and message. Print one OK/FAIL line per item.
+- [x] **Step 4:** Write the deployment files:
 
 ```dockerfile
 FROM node:24-slim
@@ -415,7 +415,7 @@ services:
 
 `.dockerignore`: `node_modules`, `data`, `.git`, `docs`, `tests`, `credentials.json`, `token.json`, `session-log.md`.
 
-- [ ] **Step 5:** Replace the README's Run, Appearance title-bar text and Architecture table, and add the scope, with: `mkdir -p data`, put `credentials.json` in `data/`, `docker compose up -d --build`; Desktop client for localhost, Web application client with the exact redirect URL for a custom domain; add scopes `googlehealth.settings.readonly`, `googlehealth.ecg.readonly` and `googlehealth.irn.readonly`; publish the Google app to Production (Testing tokens expire in 7 days); `"8080:8080"` to expose on the LAN; no authentication, so use Cloudflare Access with a tunnel; tests via `$T`.
-- [ ] **Step 6:** Run `$T` (PASS), then `docker compose up -d --build && curl -s localhost:8080/api/status`. Expected without credentials: `"hasCredentials":false`. `docker compose run --rm health ls /app` shows no `credentials.json`, `token.json` or `data`.
-- [ ] **Step 7: Commit** `git add Dockerfile compose.yml .dockerignore scripts tests/scripts/probe.test.js README.md && git commit -m "feat: docker deployment and API probe"`
+- [x] **Step 5:** Replace the README's Run, Appearance title-bar text and Architecture table, and add the scope, with: `mkdir -p data`, put `credentials.json` in `data/`, `docker compose up -d --build`; Desktop client for localhost, Web application client with the exact redirect URL for a custom domain; add scopes `googlehealth.settings.readonly`, `googlehealth.ecg.readonly` and `googlehealth.irn.readonly`; publish the Google app to Production (Testing tokens expire in 7 days); `"8080:8080"` to expose on the LAN; no authentication, so use Cloudflare Access with a tunnel; tests via `$T`.
+- [x] **Step 6:** Run `$T` (PASS), then `docker compose up -d --build && curl -s localhost:8080/api/status`. Expected without credentials: `"hasCredentials":false`. `docker compose run --rm health ls /app` shows no `credentials.json`, `token.json` or `data`.
+- [x] **Step 7: Commit** `git add Dockerfile compose.yml .dockerignore scripts tests/scripts/probe.test.js README.md && git commit -m "feat: docker deployment and API probe"`
 - [ ] **Step 8: Real-account check (needs the user).** Connect, wait for sync, then confirm: today's steps appear and match the Fitbit app; last night's sleep is on today's date; Refresh now works; `docker compose restart` keeps data and connection. Run `docker compose exec health node scripts/probe.js` and report every FAIL line. If today's steps are missing or doubled, fix the roll-up range from Task 4.
