@@ -3,9 +3,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DataStore } = require('../db');
-const { addDays } = require('../baselines');
-const { buildDashboardFromStore, refreshCachedScoresIfNeeded, getCachedInsights, getTrends } = require('../insights');
+const { DataStore } = require('../../src/store/db');
+const { addDays } = require('../../src/core/baselines');
+const { buildDashboardFromStore, refreshCachedScoresIfNeeded, getCachedInsights, getTrends } = require('../../src/core/insights');
 
 function freshStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-cache-'));

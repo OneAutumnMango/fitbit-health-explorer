@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { getDashboard, getTimeZone, SCOPES } = require('../health-client');
+const { getDashboard, getTimeZone, SCOPES } = require('../../src/google/health-client');
 
 const NOW = new Date('2026-06-21T23:30:00Z');
 

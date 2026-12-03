@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { loadConfig } = require('../config');
+const { loadConfig } = require('../../src/server/config');
 
 test('defaults', () => {
   const c = loadConfig({});

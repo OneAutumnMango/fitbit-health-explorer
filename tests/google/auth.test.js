@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { createAuth } = require('../auth');
-const { SCOPES } = require('../health-client');
+const { createAuth } = require('../../src/google/auth');
+const { SCOPES } = require('../../src/google/health-client');
 
 const REDIRECT = 'http://localhost:8080/oauth/callback';
 

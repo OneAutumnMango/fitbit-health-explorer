@@ -3,9 +3,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DataStore } = require('../db');
-const { addDays, todayISO } = require('../baselines');
-const { buildRecords, computeSyncWindow, runSync } = require('../sync');
+const { DataStore } = require('../../src/store/db');
+const { addDays, todayISO } = require('../../src/core/baselines');
+const { buildRecords, computeSyncWindow, runSync } = require('../../src/sync/sync');
 
 const sampleDashboard = {
   recovery: {

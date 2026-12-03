@@ -1,8 +1,8 @@
 // health-client.js — Google Health API calls and response shaping. The caller
 // supplies the access token; OAuth lives in auth.js.
 const https = require('https');
-const { localDate } = require('./dates');
-const { addDays } = require('./baselines');
+const { localDate } = require('../core/dates');
+const { addDays } = require('../core/baselines');
 
 // Read-only scopes covering the metrics this dashboard reads.
 const SCOPES = [

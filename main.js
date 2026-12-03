@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
-const health = require('./health-client');
-const insights = require('./insights');
+const health = require('./src/google/health-client');
+const insights = require('./src/core/insights');
 
 let mainWindow;
 

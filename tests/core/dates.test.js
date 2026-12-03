@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { localDate } = require('../dates');
+const { localDate } = require('../../src/core/dates');
 
 test('localDate crosses midnight both ways', () => {
   assert.equal(localDate('2026-06-21T23:30:00Z', 'Pacific/Auckland'), '2026-06-22');

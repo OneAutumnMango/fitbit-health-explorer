@@ -1,9 +1,9 @@
 // sync.js — decides what to fetch from the Google Health API, persists it to the
 // local store and rescores. Builds one flat record per calendar date from the
 // getDashboard() output, so there is a single fetch path.
-const scoring = require('./scoring');
-const { localDate } = require('./dates');
-const { addDays, todayISO } = require('./baselines');
+const scoring = require('../core/scoring');
+const { localDate } = require('../core/dates');
+const { addDays, todayISO } = require('../core/baselines');
 
 // Flatten a getDashboard() result into { 'YYYY-MM-DD': {metric record} }.
 // Exported for unit testing with synthetic dashboards (no network needed).

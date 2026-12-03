@@ -11,7 +11,7 @@ locally with no subscription fees.
 Works with **Fitbit Charge 6**, **Pixel Watch**, **Fitbit Sense 2**, **Fitbit Versa 4**,
 and any device that syncs to the Google Health API.
 
-![Fitbit Health Explorer — Dashboard Preview](preview.png)
+![Fitbit Health Explorer — Dashboard Preview](docs/images/preview.png)
 
 ### Why?
 

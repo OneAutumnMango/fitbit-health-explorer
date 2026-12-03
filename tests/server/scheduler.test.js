@@ -1,6 +1,6 @@
 const { test, mock } = require('node:test');
 const assert = require('node:assert');
-const { createScheduler } = require('../scheduler');
+const { createScheduler } = require('../../src/server/scheduler');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 

@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { DataStore } = require('../db');
+const { DataStore } = require('../../src/store/db');
 
 function freshStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-store-'));
