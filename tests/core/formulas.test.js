@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const f = require('../../src/core/formulas');
+const { stats } = require('../../src/core/baselines');
 
 const close = (actual, expected, tol = 1e-4) => assert.ok(
   typeof actual === 'number' && Math.abs(actual - expected) <= tol, `expected ${expected}, got ${actual}`,
@@ -195,4 +196,13 @@ test('recoveryScore gives no score without usable inputs', () => {
     assert.ok(r.reason);
   }
   assert.equal(f.recoveryScore({ record: { hrv: 50 }, baselines: { metrics: {} } }).value, null);
+});
+
+test('recovery omits HRV when a constant history has only rounding spread', () => {
+  const values = Array(30).fill(Math.log(16));
+  const lnHrv = stats(values);
+  const r = f.recoveryScore({ record: { hrv: 17 }, baselines: { metrics: { lnHrv } } });
+  assert.equal(r.value, null);
+  const noisy = f.recoveryScore({ record: { hrv: 17 }, baselines: { metrics: { lnHrv: { mean: Math.log(16), sd: 1e-15, n: 30 } } } });
+  assert.equal(noisy.value, null);
 });

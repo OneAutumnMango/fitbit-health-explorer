@@ -66,7 +66,7 @@ function sleepScore({ asleepMin, inBedMin, needMin = 480, sri }) {
   return { value: Math.round((100 * sum) / weight), components };
 }
 
-const SRI_MIN_DAYS = 5;
+const SRI_MIN_DAYS = 5; // app estimate
 
 function sleepRegularity(days) {
   if (days.filter(Boolean).length < SRI_MIN_DAYS) return null;
@@ -151,8 +151,8 @@ const TABLE_VO2 = {
   male: [54, 49, 47, 42, 39, 34],
   female: [43, 40, 38, 34, 31, 27],
 };
-const FITNESS_AGE_MIN = 20;
-const FITNESS_AGE_MAX = 75;
+const FITNESS_AGE_MIN = 20; // app estimate
+const FITNESS_AGE_MAX = 75; // app estimate
 const VO2_SEE = { male: 5.70, female: 5.14 };
 
 function fitnessAge(vo2, sex) {
@@ -178,6 +178,8 @@ function fitnessAgeRange(vo2, sex) {
 // statistics of ln(HRV ms); `record.hrv` is in ms.
 const DEFAULT_RECOVERY_WEIGHTS = { hrv: 0.5, restingHr: 0.25, sleep: 0.15, respiratoryRate: 0.1 };
 
+const LN_HRV_MIN_SD = 1e-9; // below this there is no spread
+
 // Error function (Abramowitz & Stegun 7.1.26) → standard normal CDF.
 function erf(x) {
   const t = 1 / (1 + 0.3275911 * Math.abs(x));
@@ -194,7 +196,9 @@ function recoveryScore({ record, baselines, weights = DEFAULT_RECOVERY_WEIGHTS }
     const z = zScore(value, base);
     if (z != null && w > 0) comps.push({ key, z: sign * z, w });
   };
-  add('hrv', isPositive(record.hrv) ? Math.log(record.hrv) : null, b.lnHrv, 1, weights.hrv);
+  // Rounding gives a constant history a tiny SD, which would blow up the z-score.
+  const lnHrv = b.lnHrv?.sd < LN_HRV_MIN_SD ? null : b.lnHrv;
+  add('hrv', isPositive(record.hrv) ? Math.log(record.hrv) : null, lnHrv, 1, weights.hrv);
   add('restingHr', record.restingHr, b.restingHr, -1, weights.restingHr);
   add('sleep', record.sleepAsleepMin, b.sleepAsleepMin, 1, weights.sleep);
   add('respiratoryRate', record.respiratoryRate, b.respiratoryRate, -1, weights.respiratoryRate);
