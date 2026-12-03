@@ -254,7 +254,14 @@
 
   // ---------- header texts ----------
   function backfillText(b) {
-    if (!b || b.done) return null;
+    const refused = b?.refused?.length
+      ? `Google refused ${b.refused.join(', ')}; it is asked again on a later day.` : null;
+    if (!b || b.done) return refused && `History is incomplete. ${refused}`;
+    const state = fetchText(b);
+    return refused ? `${state}. ${refused}` : state;
+  }
+
+  function fetchText(b) {
     const reached = b.oldest ? `back to ${fmtDateYear(b.oldest)}, ` : '';
     const target = b.target ? `aiming for ${fmtDateYear(b.target)}` : 'older days still to come';
     if (b.error) return `History fetch paused: ${reached}${target}. ${b.error}`;

@@ -131,6 +131,7 @@ test('totals: a refused type does not lose the others', async () => {
     const [row] = await totalsFetcher([type]).totals('2026-06-22', '2026-06-23');
     assert.equal(row[key], undefined);
     assert.equal(Object.keys(row).length, 3, type);
+    assert.deepEqual((await totalsFetcher([type]).totals('2026-06-22', '2026-06-23')).refused, [type]);
   }
 });
 

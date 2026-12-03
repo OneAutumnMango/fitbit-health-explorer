@@ -158,6 +158,8 @@ The choice is saved in your browser.
 - After a sync, older history is fetched in small steps, newest first, down to
   `BACKFILL_START`. Years of history can take hours. A restart resumes where it
   stopped, and an error pauses it until the next sync.
+- A data type that Google refuses during the history fetch is asked for again on a
+  later day, and the header names it until then.
 - Irregular rhythm notifications are all fetched at every sync.
 
 ## Architecture

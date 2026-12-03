@@ -189,3 +189,11 @@ test('the settings an Info entry uses, as they are now', () => {
   assert.equal(UI.settingRows('fitnessAge', { ...settings, paIntensity: null }, 30).find((r) => r[0] === 'Activity answers')[1], 'Not complete');
   assert.deepEqual(UI.settingRows('steps', settings, 30), []);
 });
+
+test('the backfill text names what Google refused', () => {
+  assert.equal(UI.backfillText({ done: true, target: '2026-04-01' }), null);
+  assert.match(UI.backfillText({ done: true, target: '2026-04-01', refused: ['hrv', 'ecg'] }),
+    /incomplete.*refused hrv, ecg.*later day/i);
+  assert.match(UI.backfillText({ done: false, target: '2026-04-01', running: true, refused: ['spo2'] }),
+    /Fetching history.*refused spo2/);
+});

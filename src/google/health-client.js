@@ -371,6 +371,7 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
       };
       // A refused type must not lose the others; only all refused is a failure.
       const refusals = [];
+      const refused = [];
       const optional = async (type, apply) => {
         try {
           await add(type, apply);
@@ -378,6 +379,7 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
           if (![400, 403, 404].includes(e.status)) throw e;
           log(`${type} unavailable: ${e.message}`);
           refusals.push(e);
+          refused.push(type);
         }
       };
       await optional('distance', (row, p) => {
@@ -394,7 +396,9 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
         if (levels) row.activeMinutes = Object.fromEntries(levels.map((l) => [l.activityLevel, Number(l.activeMinutesSum)]));
       });
       if (refusals.length === 4) throw refusals[0];
-      return [...byDate.values()].filter((row) => Object.keys(row).length > 1);
+      const rows = [...byDate.values()].filter((row) => Object.keys(row).length > 1);
+      // The caller is told what is missing, so that it can ask again.
+      return refusals.length ? Object.assign(rows, { refused }) : rows;
     },
   };
 }

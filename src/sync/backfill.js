@@ -30,15 +30,20 @@ function streamStates(store, today) {
 }
 
 // `oldest` is the date down to which all streams are complete, not counting
-// those Google currently refuses.
+// those Google currently refuses. `refused`, if present, names what Google
+// refused and is still missing.
 function backfillProgress(store, { target, today }) {
   const states = streamStates(store, today);
   const cursors = states.filter((s) => !s.refused).map((s) => s.cursor).sort();
   const newest = cursors.at(-1);
+  const refused = [...new Set([
+    ...states.filter((s) => s.refused).map((s) => s.name), ...Object.keys(missedTypes(store)),
+  ])];
   return {
     done: states.every((s) => s.cursor <= target),
     oldest: newest && newest <= today ? newest : null,
     target,
+    ...(refused.length && { refused }),
   };
 }
 
@@ -52,38 +57,105 @@ function nextStream(states, { target, today, now }) {
   return open.sort((a, b) => (a.failed < b.failed ? -1 : 1))[0] || null;
 }
 
-// 30 days of everything that is stored per day or per event, for [from, to).
-// Returns false when Google refuses all of it. A transient error throws, at once,
-// so that no further requests are made.
-async function dailyChunk({ store, accessToken, health, zone, now, from, to, last }) {
-  const dash = await health.getDashboard({ start: from, end: to, accessToken, timeZone: zone, now });
-  // The profile and the latest workouts come along; backfill does not use them.
-  const results = [...Object.values(dash.recovery || {}), ...Object.values(dash.activity || {}), dash.sleep]
-    .filter(Boolean);
-  storeDashboard(store, dash, { timeZone: zone, from, to: addDays(to, -1) });
-  const transient = results.find((r) => r.error && !isPermanent(r));
-  if (transient) throw Object.assign(new Error(transient.error), { status: transient.status });
-  let accepted = results.filter((r) => !r.error).length;
+// The types of a daily chunk outside the dashboard: name -> fetch and store
+// [from, to). Returns true when Google refused a part of it.
+const EXTRAS = {
+  totals: async ({ store, fetchers, from, to }) => {
+    const rows = await fetchers.totals(from, to);
+    mergeDaily(store, rows);
+    return !!rows.refused;
+  },
+  skinTemperature: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.skinTemperature(from, to)),
+  workouts: async ({ store, fetchers, from, to }) => store.upsertWorkouts(await fetchers.workouts(from, to)),
+  body: async ({ store, fetchers, from, to }) => store.upsertBody(await fetchers.body(from, to)),
+  // ECG has no end filter, so one request from the target covers every chunk.
+  ecg: async ({ store, fetchers, from }) => store.upsertEcg(await fetchers.ecg(from)),
+};
 
-  const fetchers = health.createFetchers(accessToken);
-  const tasks = [
-    ['totals', async () => mergeDaily(store, await fetchers.totals(from, to))],
-    ['skinTemperature', async () => mergeDaily(store, await fetchers.skinTemperature(from, to))],
-    ['workouts', async () => store.upsertWorkouts(await fetchers.workouts(from, to))],
-    ['body', async () => store.upsertBody(await fetchers.body(from, to))],
-    // ECG has no end filter, so one request from the target covers every chunk.
-    ...(last ? [['ecg', async () => store.upsertEcg(await fetchers.ecg(from))]] : []),
-  ];
-  for (const [name, task] of tasks) {
-    try {
-      await task();
-      accepted++;
-    } catch (error) {
-      if (!isPermanent(error)) throw error;
-      console.log(`[backfill ${new Date().toISOString()}] "${name}" refused: ${error.message}`);
-    }
+// Run one of EXTRAS. Returns whether it was refused, and whether anything came.
+async function extra(name, context) {
+  try {
+    return { accepted: true, refused: !!(await EXTRAS[name](context)) };
+  } catch (error) {
+    if (!isPermanent(error)) throw error;
+    console.log(`[backfill ${new Date().toISOString()}] "${name}" refused: ${error.message}`);
+    return { accepted: false, refused: true };
   }
-  return accepted > 0;
+}
+
+// The dashboard metrics of [from, to), stored; returns their results by name.
+// The profile and the latest workouts come along; backfill does not use them.
+async function dashboard({ store, accessToken, health, zone, now, from, to }) {
+  const dash = await health.getDashboard({ start: from, end: to, accessToken, timeZone: zone, now });
+  const results = Object.entries({ ...dash.recovery, ...dash.activity, sleep: dash.sleep }).filter(([, r]) => r);
+  storeDashboard(store, dash, { timeZone: zone, from, to: addDays(to, -1) });
+  const transient = results.find(([, r]) => r.error && !isPermanent(r))?.[1];
+  if (transient) throw Object.assign(new Error(transient.error), { status: transient.status });
+  return Object.fromEntries(results);
+}
+
+// 30 days of everything that is stored per day or per event, for [from, to).
+// `accepted` is false when Google refuses all of it; `refused` names what it
+// refused. A transient error throws, at once, so that no further requests are made.
+async function dailyChunk(context) {
+  const results = Object.entries(await dashboard(context));
+  const refused = results.filter(([, r]) => r.error).map(([name]) => name);
+  let accepted = results.length > refused.length;
+
+  const fetchers = context.health.createFetchers(context.accessToken);
+  for (const name of Object.keys(EXTRAS)) {
+    if (name === 'ecg' && !context.last) continue;
+    const result = await extra(name, { ...context, fetchers });
+    accepted ||= result.accepted;
+    if (result.refused) refused.push(name);
+  }
+  return { accepted, refused };
+}
+
+// The types refused in chunks that were otherwise stored are kept in sync state
+// `backfill.missed`: name -> { from, to (exclusive), tried, failed }.
+const missedTypes = (store) => store.getSyncState().backfill?.missed || {};
+
+function saveMissed(store, name, entry) {
+  const missed = { ...missedTypes(store), [name]: entry };
+  if (!entry) delete missed[name];
+  store.setSyncState({ backfill: { ...store.getSyncState().backfill, missed } });
+}
+
+function remember(store, names, { from, to, today }) {
+  for (const name of names) {
+    const old = missedTypes(store)[name];
+    saveMissed(store, name, {
+      from: old && old.from < from ? old.from : from, to: old && old.to > to ? old.to : to, tried: today,
+    });
+  }
+}
+
+const recentlyFailed = (entry, now) => !!entry.failed && now - Date.parse(entry.failed) < DEFER_MS;
+
+// A missed type to ask for again: not yet tried today.
+function nextMissed(store, { today, now }) {
+  return Object.entries(missedTypes(store)).find(([, m]) => m.tried !== today && !recentlyFailed(m, now)) || null;
+}
+
+// Ask again for the newest chunk of what was refused (all of it for ECG).
+async function retryMissed(context, [name, entry]) {
+  const { store, today, now } = context;
+  let from = name === 'ecg' ? entry.from : addDays(entry.to, -CHUNK_DAYS);
+  if (from < entry.from) from = entry.from;
+  const range = { ...context, from, to: entry.to };
+  let refused;
+  try {
+    if (Object.hasOwn(EXTRAS, name)) {
+      ({ refused } = await extra(name, { ...range, fetchers: context.health.createFetchers(context.accessToken) }));
+    } else refused = !!(await dashboard(range))[name]?.error;
+  } catch (error) {
+    saveMissed(store, name, { ...entry, failed: now.toISOString() });
+    throw error;
+  }
+  if (name !== 'ecg') rescore(store, from, addDays(entry.to, -1));
+  if (refused) saveMissed(store, name, { from: entry.from, to: entry.to, tried: today });
+  else saveMissed(store, name, from > entry.from ? { from: entry.from, to: from } : null);
 }
 
 // One local day of one intraday type. Returns false when Google refuses it.
@@ -117,10 +189,18 @@ async function backfillStep({
   const today = localDate(now, zone);
   const target = backfillTarget(store, { today, startDate });
   const stream = nextStream(streamStates(store, today), { target, today, now });
+  const context = { store, accessToken, health, zone, now };
+  const remaining = () => !!nextStream(streamStates(store, today), { target, today, now })
+    || !!nextMissed(store, { today, now });
+  // Missed types come before a stream that failed recently, after all others.
+  const missed = nextMissed(store, { today, now });
+  if (missed && (!stream || recentlyFailed(stream, now))) {
+    await retryMissed({ ...context, today }, missed);
+    return { remaining: remaining() };
+  }
   if (!stream) return { remaining: false };
 
   const { name, cursor } = stream;
-  const context = { store, accessToken, health, zone, now };
   const save = (state) => store.setSyncState({
     backfill: { ...store.getSyncState().backfill, [name]: state },
   });
@@ -130,8 +210,13 @@ async function backfillStep({
     if (name === 'daily') {
       from = addDays(cursor, -CHUNK_DAYS);
       if (from < target) from = target;
-      accepted = await dailyChunk({ ...context, from, to: cursor, last: from === target });
-      if (accepted) rescore(store, from, addDays(cursor, -1));
+      const chunk = await dailyChunk({ ...context, from, to: cursor, last: from === target });
+      ({ accepted } = chunk);
+      // A chunk refused as a whole is retried through the cursor instead.
+      if (accepted) {
+        remember(store, chunk.refused, { from, to: cursor, today });
+        rescore(store, from, addDays(cursor, -1));
+      }
     } else {
       from = addDays(cursor, -1);
       accepted = await intradayDay({ ...context, name, date: from });
@@ -145,7 +230,7 @@ async function backfillStep({
   }
 
   save(accepted ? { cursor: from } : { cursor, refused: today });
-  return { remaining: !!nextStream(streamStates(store, today), { target, today, now }) };
+  return { remaining: remaining() };
 }
 
 module.exports = { backfillStep, backfillProgress, backfillTarget };

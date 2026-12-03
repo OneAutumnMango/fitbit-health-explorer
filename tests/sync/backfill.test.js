@@ -238,3 +238,86 @@ test('failed streams are retried once nothing else is left, the longest waiting 
   await run(3);
   assert.equal(last(), 'spo2');
 });
+
+const progress = (s) => backfillProgress(s, { target: '2026-04-01', today: '2026-06-22' });
+const nextDay = { now: new Date('2026-06-23T12:00:00Z') };
+const count = (h, name) => h.calls.filter((c) => c[0] === name).length;
+
+test('a refused optional type is remembered and retried on a later day only', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ workouts: 403, hrv: 403 });
+  await drain(s, h);
+  assert.deepEqual(cursors(s).missed.workouts, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' });
+  assert.deepEqual(cursors(s).missed.hrv, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' });
+  assert.equal(progress(s).done, true);
+  assert.deepEqual(progress(s).refused.sort(), ['hrv', 'workouts']);
+  const before = h.calls.length;
+  assert.deepEqual(await step(s, h), { remaining: false });
+  assert.equal(h.calls.length, before);
+
+  delete h.fail.workouts;
+  delete h.fail.hrv;
+  h.calls.length = 0;
+  await drain(s, h, nextDay);
+  // The missed range, newest first, a chunk at a time.
+  assert.deepEqual(h.calls.filter((c) => c[0] === 'workouts'), [
+    ['workouts', '2026-05-24', '2026-06-23'], ['workouts', '2026-04-24', '2026-05-24'],
+    ['workouts', '2026-04-01', '2026-04-24'],
+  ]);
+  assert.equal(count(h, 'dashboard'), 3);
+  assert.equal(s.countWorkouts(), 3);
+  assert.deepEqual(cursors(s).missed, {});
+  assert.equal(progress(s).refused, undefined);
+});
+
+test('a retry that is refused again waits for another day', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ body: 404 });
+  await drain(s, h);
+  h.calls.length = 0;
+  await drain(s, h, nextDay);
+  assert.equal(h.calls.length, 1);
+  assert.equal(cursors(s).missed.body.tried, '2026-06-23');
+  assert.deepEqual(progress(s).refused, ['body']);
+});
+
+test('a refused ECG request, made only for the last chunk, is retried from the target', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ ecg: 403 });
+  await drain(s, h);
+  assert.deepEqual(progress(s).refused, ['ecg']);
+  delete h.fail.ecg;
+  h.calls.length = 0;
+  await drain(s, h, nextDay);
+  assert.deepEqual(h.calls, [['ecg', '2026-04-01']]);
+  assert.equal(progress(s).refused, undefined);
+});
+
+test('a transient error during a retry keeps the range', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ workouts: 403 });
+  await drain(s, h);
+  h.fail.workouts = 500;
+  await assert.rejects(step(s, h, nextDay), /500/);
+  assert.equal(cursors(s).missed.workouts.to, '2026-06-23');
+  // Not again straight away.
+  assert.deepEqual(await step(s, h, nextDay), { remaining: false });
+});
+
+test('totals that are only partly refused are retried too', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  const fetchers = h.createFetchers;
+  h.createFetchers = (token) => ({
+    ...fetchers(token),
+    totals: async (from) => Object.assign([{ date: from, distanceM: 5 }], { refused: ['sedentary-period'] }),
+  });
+  await step(s, h);
+  assert.deepEqual(progress(s).refused, ['totals']);
+});
+
+test('a refused stream is named in the progress', async () => {
+  const s = freshStore();
+  await drain(s, fakeHealth({ spo2: 403 }));
+  assert.deepEqual(progress(s).refused, ['spo2']);
+});
