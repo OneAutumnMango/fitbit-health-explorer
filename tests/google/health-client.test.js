@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const http = require('http');
 const https = require('https');
 const { EventEmitter } = require('events');
 const { getDashboard, getTimeZone, request, SCOPES } = require('../../src/google/health-client');
@@ -71,4 +72,39 @@ test('a request that gets no answer times out', async (t) => {
   const hung = request('t', 'GET', '/x');
   const guard = new Promise((_, reject) => setTimeout(reject, 500, new Error('still pending')).unref());
   await assert.rejects(Promise.race([hung, guard]), /timed out/);
+});
+
+// Point request() at a local server that answers as `handler` says.
+async function localGoogle(t, handler) {
+  const server = http.createServer(handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address();
+  t.mock.method(https, 'request', (options, onResponse) =>
+    http.request({ ...options, hostname: '127.0.0.1', port }, onResponse));
+}
+const settles = (promise) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(reject, 2000, new Error('still pending')).unref()),
+]);
+
+test('a connection closed in the middle of a response rejects', async (t) => {
+  await localGoogle(t, (_req, res) => {
+    res.writeHead(200, { 'Content-Length': 100 });
+    res.write('{"a":', () => setTimeout(() => res.socket.destroy(), 20));
+  });
+  await assert.rejects(settles(request('t', 'GET', '/x')), (e) => !e.status && /closed/.test(e.message));
+});
+test('a response that only trickles ends at the overall deadline', async (t) => {
+  await localGoogle(t, (_req, res) => {
+    res.writeHead(200);
+    const drip = setInterval(() => res.write(' '), 10);
+    res.on('close', () => clearInterval(drip));
+  });
+  await assert.rejects(settles(request('t', 'GET', '/x', undefined, { deadlineMs: 100 })),
+    (e) => !e.status && /timed out/.test(e.message));
+});
+test('a complete response within the deadline resolves', async (t) => {
+  await localGoogle(t, (_req, res) => res.end('{"a":1}'));
+  assert.deepEqual(await settles(request('t', 'GET', '/x')), { a: 1 });
 });

@@ -125,7 +125,7 @@ test('a transient error throws and leaves the cursor; a restart resumes', async 
     await assert.rejects(step(s, fakeHealth(fail)), JSON.stringify(fail));
     assert.equal(cursors(s)?.daily?.cursor, undefined);
     const h = fakeHealth();
-    await step(s, h);
+    await step(s, h, { now: new Date('2026-06-22T19:00:00Z') });
     assert.deepEqual(h.calls[0], ['dashboard', '2026-05-24', '2026-06-23']);
   }
   const s = freshStore();
@@ -133,7 +133,7 @@ test('a transient error throws and leaves the cursor; a restart resumes', async 
   await step(s, h);
   h.fail.heartRate = 503;
   await assert.rejects(step(s, h), /503/);
-  assert.equal(cursors(s).hr, undefined);
+  assert.equal(cursors(s).hr.cursor, undefined);
 });
 
 test('a refused optional type is skipped', async () => {
@@ -174,4 +174,54 @@ test('rescores only the days a chunk can affect', async () => {
   assert.equal(s.getScores('2026-04-20'), null);
   assert.ok(s.getScores('2026-06-01'));
   assert.equal(s.getScores('2026-08-30'), null);
+});
+
+const at = (hours) => ({ now: new Date(NOW.getTime() + hours * 3600000) });
+
+test('a stream that keeps failing lets the others go first and skips nothing', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ heartRate: 500 });
+  await step(s, h); // daily
+  await assert.rejects(step(s, h), /500/); // hr
+  assert.equal(cursors(s).hr.cursor, undefined);
+  // The next run: everything else proceeds, without touching hr.
+  const before = h.calls.filter((c) => c[0] === 'heartRate').length;
+  for (let i = 0; i < 60; i++) await step(s, h, at(1));
+  assert.equal(h.calls.filter((c) => c[0] === 'heartRate').length, before);
+  assert.ok(cursors(s).steps.cursor < '2026-06-01');
+  assert.ok(cursors(s).spo2.cursor < '2026-06-01');
+});
+
+test('a failed stream is retried after a few hours, from the same day', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  await step(s, h);
+  h.fail.heartRate = 500;
+  await assert.rejects(step(s, h), /500/);
+  delete h.fail.heartRate;
+  await step(s, h, at(7));
+  assert.deepEqual(h.calls.at(-1).slice(0, 2), ['heartRate', '2026-06-22T00:00:00.000Z']);
+  assert.deepEqual(cursors(s).hr, { cursor: '2026-06-22' });
+});
+
+test('failed streams are retried once nothing else is left, the longest waiting first', async () => {
+  const s = freshStore();
+  const h = fakeHealth({ heartRate: 500, spo2: 500 });
+  let errors = 0;
+  // Each failure ends a run; a minute passes between runs.
+  const run = async (minute) => {
+    try {
+      while ((await step(s, h, at(minute / 60))).remaining);
+    } catch { errors++; }
+  };
+  await run(0); // hr fails
+  await run(1); // spo2 fails
+  await run(2); // the rest completes, then hr is tried once
+  assert.equal(errors, 3);
+  assert.equal(cursors(s).daily.cursor, '2026-04-01');
+  assert.equal(cursors(s).steps.cursor, '2026-04-01');
+  const last = () => h.calls.at(-1)[0];
+  assert.equal(last(), 'heartRate');
+  await run(3);
+  assert.equal(last(), 'spo2');
 });

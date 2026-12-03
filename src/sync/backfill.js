@@ -8,6 +8,8 @@ const { storeDashboard, mergeDaily, isPermanent } = require('./sync');
 
 const CHUNK_DAYS = 30;
 const DEFAULT_DAYS = 90;
+// How long a stream that failed gives way to the others.
+const DEFER_MS = 6 * 3600000;
 // Intraday streams: name -> [fetcher, store method].
 const INTRADAY = {
   hr: ['heartRate', 'upsertHrMinutes'],
@@ -41,10 +43,13 @@ function backfillProgress(store, { target, today }) {
 }
 
 // The next stream to work on: the one with the newest cursor above the target.
-function nextStream(states, { target, today }) {
-  return states
-    .filter((s) => s.cursor > target && s.refused !== today)
-    .reduce((best, s) => (!best || s.cursor > best.cursor ? s : best), null);
+// A stream that failed recently (`failed`: when) is taken only if no other is
+// left, the longest waiting first, so one bad day cannot starve the rest.
+function nextStream(states, { target, today, now }) {
+  const open = states.filter((s) => s.cursor > target && s.refused !== today);
+  const ready = open.filter((s) => !s.failed || now - Date.parse(s.failed) >= DEFER_MS);
+  if (ready.length) return ready.reduce((best, s) => (s.cursor > best.cursor ? s : best));
+  return open.sort((a, b) => (a.failed < b.failed ? -1 : 1))[0] || null;
 }
 
 // 30 days of everything that is stored per day or per event, for [from, to).
@@ -111,30 +116,34 @@ async function backfillStep({
   const zone = timeZone || store.getSetting('timeZone') || 'UTC';
   const today = localDate(now, zone);
   const target = backfillTarget(store, { today, startDate });
-  const stream = nextStream(streamStates(store, today), { target, today });
+  const stream = nextStream(streamStates(store, today), { target, today, now });
   if (!stream) return { remaining: false };
 
   const { name, cursor } = stream;
   const context = { store, accessToken, health, zone, now };
+  const save = (state) => store.setSyncState({
+    backfill: { ...store.getSyncState().backfill, [name]: state },
+  });
   let from;
   let accepted;
-  if (name === 'daily') {
-    from = addDays(cursor, -CHUNK_DAYS);
-    if (from < target) from = target;
-    accepted = await dailyChunk({ ...context, from, to: cursor, last: from === target });
-    if (accepted) rescore(store, from, addDays(cursor, -1));
-  } else {
-    from = addDays(cursor, -1);
-    accepted = await intradayDay({ ...context, name, date: from });
+  try {
+    if (name === 'daily') {
+      from = addDays(cursor, -CHUNK_DAYS);
+      if (from < target) from = target;
+      accepted = await dailyChunk({ ...context, from, to: cursor, last: from === target });
+      if (accepted) rescore(store, from, addDays(cursor, -1));
+    } else {
+      from = addDays(cursor, -1);
+      accepted = await intradayDay({ ...context, name, date: from });
+    }
+  } catch (error) {
+    // The saved cursor stays, so the same dates are fetched again later.
+    save({ cursor: store.getSyncState().backfill?.[name]?.cursor, failed: now.toISOString() });
+    throw error;
   }
 
-  store.setSyncState({
-    backfill: {
-      ...store.getSyncState().backfill,
-      [name]: accepted ? { cursor: from } : { cursor, refused: today },
-    },
-  });
-  return { remaining: !!nextStream(streamStates(store, today), { target, today }) };
+  save(accepted ? { cursor: from } : { cursor, refused: today });
+  return { remaining: !!nextStream(streamStates(store, today), { target, today, now }) };
 }
 
 module.exports = { backfillStep, backfillProgress, backfillTarget };

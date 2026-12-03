@@ -8,6 +8,7 @@ const parsers = require('./parsers');
 const { civilToISO, isoDate, durationMinutes } = parsers;
 const WEARABLES = 'users/me/dataSourceFamilies/google-wearables';
 const MAX_RETRY_WAIT_S = 60;
+const REQUEST_DEADLINE_MS = 120000;
 
 // Read-only scopes covering the metrics this dashboard reads.
 const SCOPES = [
@@ -27,7 +28,8 @@ function httpError(message, status) {
   return Object.assign(new Error(message), { status });
 }
 
-function request(accessToken, method, apiPath, body) {
+function request(accessToken, method, apiPath, body, { deadlineMs = REQUEST_DEADLINE_MS } = {}) {
+  let deadline;
   return new Promise((resolve, reject) => {
     const payload = body !== undefined ? JSON.stringify(body) : null;
     const headers = { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' };
@@ -37,6 +39,10 @@ function request(accessToken, method, apiPath, body) {
       (res) => {
         let data = '';
         res.on('data', (c) => (data += c));
+        // A connection lost mid-body emits no 'end'.
+        const cut = () => reject(new Error('Google connection closed mid-response'));
+        res.on('error', cut);
+        res.on('close', () => { if (!res.complete) cut(); });
         res.on('end', () => {
           let parsed;
           try { parsed = data ? JSON.parse(data) : {}; }
@@ -55,9 +61,15 @@ function request(accessToken, method, apiPath, body) {
     req.on('error', reject);
     // A hung call would otherwise block every later sync.
     req.setTimeout(60000, () => req.destroy(new Error('Google request timed out')));
+    // The timeout above only limits silence; this also ends a trickling response.
+    deadline = setTimeout(() => {
+      const error = new Error('Google request timed out');
+      reject(error);
+      req.destroy(error);
+    }, deadlineMs);
     if (payload) req.write(payload);
     req.end();
-  });
+  }).finally(() => clearTimeout(deadline));
 }
 
 // Retry rate limits, server errors and network failures up to 3 times. Every
