@@ -27,8 +27,13 @@ test('the restore steps in the README bring the backup back', async (t) => {
   for (const name of ['health.db-journal', 'health.db-wal', 'health.db-shm']) fs.writeFileSync(path.join(data, name), journal);
 
   assert.match(script, /^docker compose stop health$/m);
-  assert.match(script, /^docker compose start health$/m);
-  execFileSync('sh', ['-ec', script.replace(/^docker .*$/gm, '').replace(/health-YYYYMMDDTHHMMSSZ\.db\.gz/g, file)], { cwd: root });
+  assert.match(script, /^sudo chown -R 1000:1000 data$/m);
+  assert.match(script, /^docker compose up -d health$/m);
+  assert.doesNotMatch(script, /compose start/);
+  // The file steps run in the container, as its user, with data/ at /data.
+  const [, inside] = /^docker compose run --rm --no-deps -T health sh -ec '\n([\s\S]*?)^'$/m.exec(script);
+  assert.match(inside, /^ *cd \/data$/m);
+  execFileSync('sh', ['-ec', inside.replace('cd /data', 'cd data').replace(/health-YYYYMMDDTHHMMSSZ\.db\.gz/g, file)], { cwd: root });
 
   for (const name of ['health.db-journal', 'health.db-wal', 'health.db-shm']) {
     assert.equal(fs.existsSync(path.join(data, name)), false, name);

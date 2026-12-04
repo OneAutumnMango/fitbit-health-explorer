@@ -91,6 +91,11 @@ A backup is not encrypted and holds your health data.
   have no backup among those. Files dated more than 5 minutes in the future are
   neither counted nor deleted. Only files with the exact name above are ever
   deleted.
+- **A much smaller backup** (under half the size of an earlier one) may mean lost
+  data, so nothing is deleted and the page warns until you remove the larger old
+  files, or the data has grown back.
+- **One folder per instance:** do not share `BACKUP_DIR` between two copies of the
+  app. Each deletes old backups and leftover temp folders there as its own.
 - **By hand:** **Export** in the header has **Back up now** (at most once a minute)
   and **Download latest**. The API is `POST /api/backup` (JSON content type),
   `GET /api/backup` and `GET /api/backup/download` (`?file=` for a listed name).
@@ -102,25 +107,40 @@ machine or drive is up to you.**
 ### Restore
 
 Run these in the folder with `compose.yml`, with your backup's name in place of the
-example, one at a time, and stop if one fails. Backups belong to the container's
-user (see **Run**). The current database is moved aside, not deleted. Its `-wal`, `-shm` and
-`-journal` files must not stay beside the restored one: SQLite would apply them to
-it and could corrupt it.
+example. The file steps run inside a container, as the user the app runs as, so the
+restored database belongs to that user; do not unpack it with `sudo`, which leaves a
+root-owned `health.db` the app cannot write. The `chown` step gives `data/` back to
+that user (for example a backup you copied there): use your own numbers instead of
+`1000:1000` if you start the app with another `UID` / `GID`, and set the same for
+these `docker compose` commands. The current database is moved aside, not deleted.
+Its `-wal`, `-shm` and `-journal` files must not stay beside the restored one:
+SQLite would apply them to it and could corrupt it.
 
 ```bash
 docker compose stop health
-gzip -t data/backups/health-YYYYMMDDTHHMMSSZ.db.gz
-old=data/before-restore-$(date +%Y%m%d-%H%M%S)
-mkdir "$old"
-for f in data/health.db data/health.db-wal data/health.db-shm data/health.db-journal; do
-  if [ -e "$f" ]; then mv "$f" "$old"/; fi
-done
-(umask 077; gunzip -c data/backups/health-YYYYMMDDTHHMMSSZ.db.gz > data/health.db)
-docker compose start health
+sudo chown -R 1000:1000 data
+docker compose run --rm --no-deps -T health sh -ec '
+  cd /data
+  backup=backups/health-YYYYMMDDTHHMMSSZ.db.gz
+  gzip -t "$backup"
+  old=before-restore-$(date +%Y%m%d-%H%M%S)
+  mkdir "$old"
+  for f in health.db health.db-wal health.db-shm health.db-journal; do
+    if [ -e "$f" ]; then mv "$f" "$old"/; fi
+  done
+  umask 077
+  gunzip -c "$backup" > health.db
+'
+docker compose up -d health
 ```
 
+On a new machine, first set up `.env` or `credentials.json` as under **Run**, put the
+backup in `data/backups/`, and end with `docker compose up -d --build health`
+instead. `docker compose stop` does nothing there.
+
 The next sync fetches what is newer than the backup. Delete the
-`data/before-restore-…` folder once you are satisfied. If your `BACKUP_DIR` is elsewhere, take the file from there.
+`data/before-restore-…` folder once you are satisfied. If your `BACKUP_DIR` is
+elsewhere, copy the file into `data/backups/` first.
 
 ## Prerequisites
 
