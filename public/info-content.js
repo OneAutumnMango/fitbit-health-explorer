@@ -234,9 +234,9 @@
     { n: 20, authors: 'Nes BM, Janszky I, Vatten LJ, Nilsen TIL, Aspenes ST, Wisloff U', journal: 'Med Sci Sports Exerc', year: 2011, note: 'Original equations, 43(11):2024-30, PMID 21502897. Abstract only: coefficients not verified.' },
     { n: 21, authors: 'Paluch AE et al.', journal: 'Circulation', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/36537288/' },
     { n: 22, url: 'https://fitnessage.miahealth.no/en', note: 'NTNU CERG-linked fitness calculator.' },
-    { n: 23, authors: 'Caliandro R et al.', year: 2021, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8707256/', note: 'Review (secondary source), giving Wittmann\'s formula.' },
-    { n: 24, authors: 'Sletten TL et al.', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/37684151/', note: 'National Sleep Foundation consensus statement. Abstract only.' },
-    { n: 25, authors: 'Van Dongen HPA et al.', year: 2003, url: 'https://pubmed.ncbi.nlm.nih.gov/12683469/', note: 'Abstract only. Its experiment lasted 14 days.' },
+    { n: 23, authors: 'Caliandro R, Streng AA, van Kerkhof LWM, van der Horst GTJ, Chaves I', title: 'Social Jetlag and Related Risks for Human Health: A Timely Review', journal: 'Nutrients', year: 2021, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8707256/', note: 'Review (secondary source), giving Wittmann\'s formula.' },
+    { n: 24, authors: 'Sletten TL, Weaver MD, Foster RG, Gozal D, Klerman EB, Rajaratnam SMW, Roenneberg T, Takahashi JS, Turek FW, Vitiello MV, Young MW, Czeisler CA', title: 'The importance of sleep regularity: a consensus statement of the National Sleep Foundation sleep timing and variability panel', journal: 'Sleep Health', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/37684151/', note: 'National Sleep Foundation consensus statement. Abstract only.' },
+    { n: 25, authors: 'Van Dongen HP, Maislin G, Mullington JM, Dinges DF', title: 'The cumulative cost of additional wakefulness: dose-response effects on neurobehavioral functions and sleep physiology from chronic sleep restriction and total sleep deprivation', journal: 'Sleep', year: 2003, url: 'https://pubmed.ncbi.nlm.nih.gov/12683469/', note: 'Abstract only. Its experiment lasted 14 days.' },
   ];
 
   // Heart rhythm data is not a score, so it has no label or references.
