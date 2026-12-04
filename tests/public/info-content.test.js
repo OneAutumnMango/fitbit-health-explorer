@@ -81,5 +81,6 @@ test('the vitals watch entry carries its rules, limits and references', () => {
   assert.deepEqual([entry.label, entry.refs], ['adapted from research', [26, 27, 28]]);
   assert.ok(entry.limits.some((l) => l.startsWith('In a related system only 4-10% of alerts were confirmed respiratory infections.')));
   const how = entry.how.join(' ');
+  assert.ok(how.includes('Both were reported to change with illness [27]. In this app they never change the result.'));
   for (const rule of [/4 bpm/, /3 bpm/, /90 days/, /at least 7/, /30 days/, /at least 14/]) assert.match(how, rule);
 });

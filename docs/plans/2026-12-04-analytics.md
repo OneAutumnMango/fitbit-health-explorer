@@ -186,7 +186,7 @@ Rules: `D` is the newest date ≤ `end` with `restingHr`; null if none or `D < a
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Failing tests**: Recovery card `Vitals watch` for each level; `alert` and `warning` show `Your body looks different from usual.` plus `Stress, alcohol, travel and hard exercise can cause this.` and an `Alert`/`Warning` word (not colour alone); `normal` says `Resting heart rate is within your usual range.`; null level says how many more nights it needs, or that last night is missing. Home shows the notice only for warning/alert, linking `#recovery`. No text matches /ill|sick|infection/i outside the Info entry.
+- [ ] **Step 1: Failing tests**: Recovery card `Vitals watch` for each level; `alert` and `warning` show `Your body looks different from usual.` plus `Stress, alcohol, travel and hard exercise can cause this.` and an `Alert`/`Warning` word (not colour alone); `normal` says `No warning: resting heart rate was not 3 bpm or more above your usual on both days.`; null level says how many more nights it needs, or that last night is missing. Home shows the notice only for warning/alert, linking `#recovery`. No text matches /ill|sick|infection/i outside the Info entry.
 - [ ] **Step 2:** `NT tests/public` → FAIL.
 - [ ] **Step 3: Implement.** Info entry: label `adapted from research`, rules from Task 8, limits including `In a related system only 4-10% of alerts were confirmed respiratory infections.`; references spec [D] n 26, [E] n 27, [F] n 28.
 - [ ] **Step 4:** `NT` and `npm run test:e2e` → PASS. **Step 5:** `git commit -m "feat: show the vitals watch"`

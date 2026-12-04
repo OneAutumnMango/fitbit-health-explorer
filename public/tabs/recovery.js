@@ -98,8 +98,9 @@
       sub: vitals && `Result for ${UI.fmtDate(vitals.date)} · resting heart rate`,
     });
     if (!vitals) {
+      const cause = ctx.date ? 'No resting heart rate for the shown day or the day before.' : 'No recent resting heart rate data.';
       card.append(UI.emptyState('No data yet',
-        'Needs resting heart rate for two nights in a row and 7 earlier nights. There is none for the shown day or the day before.'));
+        `${cause} In general, it needs resting heart rate on two nights in a row and on at least 7 earlier nights.`));
       return card;
     }
     const { level, baselineBpm, baselineNights, nights, context } = vitals;
@@ -110,7 +111,7 @@
         h('p', { class: 'vitals-text' }, [h('strong', { text: notice.title }), ` ${notice.causes}`]),
       );
     } else if (level === 'normal') {
-      card.append(h('p', { class: 'vitals-text', text: 'Resting heart rate is within your usual range.' }));
+      card.append(h('p', { class: 'vitals-text', text: 'No warning: resting heart rate was not 3 bpm or more above your usual on both days.' }));
     } else card.append(UI.emptyState('No result yet', vitalsMissing(vitals)));
     card.append(
       UI.stats([

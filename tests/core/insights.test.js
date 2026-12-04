@@ -99,12 +99,15 @@ test('a date limits insights and trends to the data of that day and before', () 
   assert.equal(buildDashboardFromStore(s, 7, { date: '2026-06-01' }), null);
 });
 
+// The day after the newest resting heart rate of these cases.
+const NOW = new Date('2026-06-23T12:00:00Z');
+
 test('insights carry the vitals watch up to the shown date', () => {
   const s = freshStore();
   for (let i = 0; i < 12; i++) {
     s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: i < 2 ? 70 : 60 });
   }
-  assert.equal(getCachedInsights(s, { timeZone: 'UTC' }).vitals.level, 'alert');
+  assert.equal(getCachedInsights(s, { now: NOW, timeZone: 'UTC' }).vitals.level, 'alert');
   const past = getCachedInsights(s, { date: '2026-06-20', timeZone: 'UTC' }).vitals;
   assert.equal(past.date, '2026-06-20');
   assert.equal(past.level, 'normal');
@@ -114,7 +117,7 @@ test('the vitals watch ends on the newest data, and is null without a dashboard'
   const s = freshStore();
   for (let i = 0; i < 10; i++) s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: 60 });
   s.upsertDailyMetric('2026-06-25', { steps: 100 });
-  assert.equal(getCachedInsights(s, { timeZone: 'UTC' }).vitals, null);
+  assert.equal(getCachedInsights(s, { now: NOW, timeZone: 'UTC' }).vitals, null);
   const empty = freshStore();
   empty.upsertIrn([{ id: 'n', start: '2026-03-02T00:00:00Z', end: null, windows: [] }]);
   assert.equal(getCachedInsights(empty, { now: new Date('2026-03-03T12:00:00Z') }).vitals, null);
@@ -127,7 +130,24 @@ test('an old alert is not current when a sample is newer than the daily records'
   }
   s.upsertStepMinutes([{ minute: '2026-06-25T10:00:00Z', steps: 5 }]);
   for (const date of [undefined, '2026-06-25', '2026-07-01']) {
-    assert.equal(getCachedInsights(s, { date, timeZone: 'UTC' }).vitals, null);
+    assert.equal(getCachedInsights(s, { date, now: NOW, timeZone: 'UTC' }).vitals, null);
   }
   assert.equal(getCachedInsights(s, { date: '2026-06-22', timeZone: 'UTC' }).vitals.level, 'alert');
+});
+
+test('after a total sync gap the latest view has no vitals; a picked date keeps them', () => {
+  const s = freshStore();
+  for (let i = 0; i < 12; i++) {
+    s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: i < 2 ? 70 : 60 });
+  }
+  const vitals = (now, fields) => getCachedInsights(s, { now: new Date(now), timeZone: 'UTC', ...fields }).vitals;
+  assert.equal(vitals('2026-06-22T12:00:00Z').level, 'alert');
+  assert.equal(vitals('2026-06-23T23:59:00Z').level, 'alert'); // yesterday is current
+  assert.equal(vitals('2026-06-24T00:00:00Z'), null);
+  assert.equal(vitals('2026-07-20T12:00:00Z'), null);
+  assert.equal(vitals('2026-07-20T12:00:00Z', { date: '2026-06-22' }).level, 'alert');
+  // A date after all data is the latest view.
+  assert.equal(vitals('2026-07-20T12:00:00Z', { date: '2026-07-01' }), null);
+  // Yesterday by the user's clock, not by UTC.
+  assert.equal(vitals('2026-06-24T03:00:00Z', { timeZone: 'America/New_York' }).level, 'alert');
 });

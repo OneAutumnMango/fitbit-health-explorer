@@ -5,7 +5,7 @@ const { addDays } = require('./baselines');
 const { latestDate, rhythmNotice } = require('./queries');
 const { compare } = require('./compare');
 const { vitalsWatch } = require('./vitals');
-const { dayBounds } = require('./dates');
+const { dayBounds, localDate } = require('./dates');
 
 // The daily metrics up to `date`, ascending, and where ranges over them end: on
 // `date` if it is earlier than the newest data, else on the newest record.
@@ -113,20 +113,25 @@ function cachedCompare(store, asOf) {
 }
 
 // The vitals watch for the shown date, or the newest date with any data: an old
-// result must not pass as current when only the daily records lag behind.
-function cachedVitals(store, { date, timeZone }) {
-  return vitalsWatch(store.getMetricsRange(undefined, date), latestDate(store, timeZone, date));
+// result must not pass as current when only the daily records lag behind. In the
+// latest view (no date, or one after all data) a result from before yesterday is
+// not current either: syncing stopped.
+function cachedVitals(store, { date, now, timeZone }) {
+  const newest = latestDate(store, timeZone);
+  const vitals = vitalsWatch(store.getMetricsRange(undefined, date), latestDate(store, timeZone, date));
+  const stale = (!date || date > newest) && vitals && vitals.date < addDays(localDate(now, timeZone), -1);
+  return stale ? null : vitals;
 }
 
 // Assemble the full insights payload purely from the local store (no network).
-function assembleFromStore(store, days, { date, timeZone } = {}) {
+function assembleFromStore(store, days, { date, now = new Date(), timeZone } = {}) {
   const dashboard = buildDashboardFromStore(store, days, { date, timeZone });
   if (!dashboard) return null;
   return {
     dashboard,
     scores: cachedScores(store, days, date),
     compare: cachedCompare(store, date),
-    vitals: cachedVitals(store, { date, timeZone }),
+    vitals: cachedVitals(store, { date, now, timeZone }),
     sync: store.getSyncState(),
   };
 }
@@ -135,7 +140,7 @@ function assembleFromStore(store, days, { date, timeZone } = {}) {
 // to `date`), unless there is a heart rhythm notice: then `dashboard` is null.
 function getCachedInsights(store, { days = 30, now = new Date(), date, timeZone } = {}) {
   const notice = rhythmNotice(store, now);
-  let payload = assembleFromStore(store, days, { date, timeZone });
+  let payload = assembleFromStore(store, days, { date, now, timeZone });
   if (!payload) {
     if (!notice) return null;
     payload = { dashboard: null, scores: cachedScores(store, days, date), compare: null, vitals: null, sync: store.getSyncState() };

@@ -218,7 +218,7 @@
         'Usual: the median daily resting heart rate of the 90 days before the two days tested, needing at least 7.',
         'Alert: both of the two consecutive days are 4 bpm or more above it. Warning: both are 3 bpm or more above it [26].',
         'If either day is missing, there is no result.',
-        'Respiratory rate and HRV of the later day are shown as standard deviations from the mean of the previous 30 days, needing at least 14. They never change the result [27].',
+        'Respiratory rate and HRV of the later day are shown as standard deviations from the mean of the previous 30 days, needing at least 14. Both were reported to change with illness [27]. In this app they never change the result.',
         'In [26] a red alert meant overnight resting heart rate at least 4 bpm above the personal median for two nights in a row, and 3 bpm was the warning level. 80% of 84 COVID-19 cases alerted at or before symptom onset or diagnosis.',
       ],
       inputs: 'Daily resting heart rate, respiratory rate and HRV.',

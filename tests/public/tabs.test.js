@@ -863,7 +863,7 @@ const vitals = (fields = {}) => ({
   ...fields,
 });
 
-function vitalsCard(t, value) {
+function vitalsCard(t, value, date = null) {
   const doc = install(t);
   load('tabs/recovery.js');
   const opened = [];
@@ -874,7 +874,7 @@ function vitalsCard(t, value) {
       scores: { today: null, series: [] }, vitals: value,
     },
     records: [], hrvNight: [],
-  }, { openInfo: (key) => opened.push(key) });
+  }, { date, openInfo: (key) => opened.push(key) });
   return { card: cardOf(doc, 'Vitals watch'), opened };
 }
 
@@ -891,7 +891,7 @@ test('the vitals watch card names an alert or warning in words, with its date an
 
 test('the vitals watch card shows a normal result and the context against usual', (t) => {
   const { card } = vitalsCard(t, vitals());
-  assert.match(card.textContent, /Resting heart rate is within your usual range\./);
+  assert.match(card.textContent, /No warning: resting heart rate was not 3 bpm or more above your usual on both days\./);
   assert.ok(!card.textContent.includes(DIFFERENT));
   assert.doesNotMatch(card.textContent, /Alert|Warning/);
   assert.doesNotMatch(card.textContent, NOT_A_FINDING);
@@ -915,7 +915,7 @@ test('vitals context that is missing or short is a dash or a count, never zero',
 test('the vitals watch without a level says what is missing', (t) => {
   const short = vitalsCard(t, vitals({ level: null, baselineBpm: null, baselineNights: 4 })).card;
   assert.ok(short.textContent.includes(`Needs 3 more nights of resting heart rate in the 90 days before ${day('2026-06-01')}.`));
-  assert.doesNotMatch(short.textContent, /Usual|within your usual range/);
+  assert.doesNotMatch(short.textContent, /Usual|No warning/);
   const one = vitalsCard(t, vitals({ level: null, baselineBpm: null, baselineNights: 6 })).card;
   assert.match(one.textContent, /Needs 1 more night of/);
   const gap = vitalsCard(t, vitals({
@@ -929,11 +929,17 @@ test('the vitals watch without a level says what is missing', (t) => {
   }
 });
 
-test('without vitals the card says what it needs', (t) => {
-  const { card } = vitalsCard(t, null);
-  assert.match(card.textContent, /Needs resting heart rate for two nights in a row and 7 earlier nights\./);
-  assert.doesNotMatch(card.textContent, NOT_A_FINDING);
-  assert.ok(card.querySelector('button.info-btn'));
+test('without vitals the card leads with the cause, then the general rule', (t) => {
+  const rule = 'In general, it needs resting heart rate on two nights in a row and on at least 7 earlier nights.';
+  for (const [date, cause] of [
+    [null, 'No recent resting heart rate data.'],
+    ['2026-06-01', 'No resting heart rate for the shown day or the day before.'],
+  ]) {
+    const { card } = vitalsCard(t, null, date);
+    assert.ok(card.querySelector('div.empty-state').querySelector('p').textContent.startsWith(`${cause} ${rule}`), cause);
+    assert.doesNotMatch(card.textContent, NOT_A_FINDING);
+    assert.ok(card.querySelector('button.info-btn'));
+  }
 });
 
 function homeNotice(t, value) {
