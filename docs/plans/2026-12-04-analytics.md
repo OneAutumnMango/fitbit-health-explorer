@@ -87,11 +87,11 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 **Security flag:** `none`
 **Does NOT cover:** HRV samples outside sleep (export only).
 
-- [ ] **Step 1: Failing tests**: view fields above; a past `date` excludes later rows; `exportChunks` of `hrv-samples` CSV header is `ts,rmssd,sdnn`; demo store has all four data kinds; tabs render cards titled `Breathing rate by sleep stage` (Sleep), `Overnight HRV` (Recovery, which also loads `api.getSleep`), `Time in Google’s heart rate zones` (Training, with the latest day's bpm bounds as text), and each shows an empty state with no data.
-- [ ] **Step 2:** `NT tests/core tests/demo tests/public` → FAIL.
-- [ ] **Step 3: Implement.** Line chart per stage; HRV curve as `lineChart({time:true, maxGap: 15*60000})` of RMSSD; stacked `barChart` for zones beside the existing zone card, which stays. `e2e` figures: sleep 5, recovery 10, training 5.
-- [ ] **Step 4:** `NT` and `npm run test:e2e` → PASS.
-- [ ] **Step 5:** `git commit -m "feat: show and export the new data"`
+- [x] **Step 1: Failing tests**: view fields above; a past `date` excludes later rows; `exportChunks` of `hrv-samples` CSV header is `ts,rmssd,sdnn`; demo store has all four data kinds; tabs render cards titled `Breathing rate by sleep stage` (Sleep), `Overnight HRV` (Recovery, which also loads `api.getSleep`), `Time in Google’s heart rate zones` (Training, with the latest day's bpm bounds as text), and each shows an empty state with no data.
+- [x] **Step 2:** `NT tests/core tests/demo tests/public` → FAIL.
+- [x] **Step 3: Implement.** Line chart per stage; HRV curve as `lineChart({time:true, maxGap: 15*60000})` of RMSSD; stacked `barChart` for zones beside the existing zone card, which stays. `e2e` figures: sleep 5, recovery 10, training 5.
+- [x] **Step 4:** `NT` and `npm run test:e2e` → PASS.
+- [x] **Step 5:** `git commit -m "feat: show and export the new data"`
 
 ### Task 4: Work days setting and Settings sections
 
