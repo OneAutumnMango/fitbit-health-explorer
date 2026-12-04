@@ -78,18 +78,39 @@ function buildRecords(dash, { timeZone = 'UTC' } = {}) {
   return records;
 }
 
+const NO_SLEEP = Object.fromEntries(Object.keys(sleepFields({ stages: null })).map((key) => [key, null]));
+
+// Set the sleep fields of `dates` from the sessions stored for them, clearing
+// those of a date that has none left.
+function rebuildSleep(store, dates) {
+  const records = {};
+  for (const date of dates) {
+    const sessions = store.getSleepSessions(date, date);
+    if (sessions.length) records[date] = sleepFields(mainSleep(sessions));
+    else if (store.getDailyMetric(date)) records[date] = NO_SLEEP;
+  }
+  store.upsertManyDailyMetrics(records);
+}
+
+// Move stored sleep to its dates in `timeZone`.
+function redateSleep(store, timeZone) {
+  store._transaction(() => rebuildSleep(store, store.redateSleepSessions(timeZone)));
+}
+
 // Persist a dashboard's daily records and sleep sessions. The sleep fields of
 // each date in [from, to] (inclusive, `to` optional) come from all the sessions
 // stored for it; other dates keep what they have, because a fetch may hold only
-// part of their sleep. Returns the dates written.
+// part of their sleep. A date that a revised session left or moved to is rebuilt
+// wherever it is. Returns the dates written.
 function storeDashboard(store, dash, { timeZone = 'UTC', from, to } = {}) {
   const records = buildRecords({ ...dash, sleep: undefined }, { timeZone });
-  store.upsertSleepSessions(dash.sleep?.sessions || [], timeZone);
+  const moved = store.upsertSleepSessions(dash.sleep?.sessions || [], timeZone);
   for (const [date, fields] of Object.entries(sleepByDate(store.getSleepSessions(from, to)))) {
     records[date] = { ...records[date], ...fields };
   }
   store.upsertManyDailyMetrics(records);
-  return Object.keys(records);
+  rebuildSleep(store, moved);
+  return [...new Set([...Object.keys(records), ...moved])];
 }
 
 // The dates to (re)fetch: from the last complete sync, always covering the last
@@ -208,11 +229,35 @@ async function syncIntraday({ store, fetchers, timeZone, today, now, errors }) {
   return { refreshed: refresh && errors.filter((e) => names.includes(e.name)).every(isPermanent), hrFrom };
 }
 
+// Another account's history is not the one fetched so far: start over.
+function noteAccount(store, account) {
+  if (!account) return;
+  const known = store.getSyncState().account;
+  if (known === account) return;
+  store.setSyncState({
+    account,
+    ...(known && {
+      backfill: null, gap: null, gapFrom: null, lastSyncedDate: null, intradayMarks: null, intradayRefreshed: null,
+    }),
+  });
+}
+
+// A sync window cut short after a long time offline leaves [last synced, window)
+// for the history fetch to get. Noted once per last synced date.
+function noteGap(store, fetchStart) {
+  const { lastSyncedDate: last, gap, gapFrom } = store.getSyncState();
+  if (!last || last >= fetchStart || gapFrom === last) return;
+  store.setSyncState({
+    gap: { from: gap && gap.from < last ? gap.from : last, to: fetchStart }, gapFrom: last,
+  });
+}
+
 // Fetch the sync window, persist it and rescore. `timeZone` overrides the
 // account's zone. `health` is the API client (injected for tests).
 async function runSync({ store, accessToken, health, timeZone = null, now = new Date() }) {
   const fetchedZone = timeZone ? null : await health.getTimeZone({ accessToken });
   const zone = timeZone || fetchedZone || store.getSetting('timeZone') || 'UTC';
+  noteAccount(store, await health.getAccountId?.({ accessToken }));
   const { fetchStart, today, days } = computeSyncWindow(store, { today: localDate(now, zone) });
   const dash = await health.getDashboard({ days, accessToken, timeZone: zone, now });
 
@@ -224,6 +269,8 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   }
 
   const before = store.getSettings();
+  noteGap(store, fetchStart);
+  if ((before.timeZone || 'UTC') !== zone) redateSleep(store, zone);
   const dates = storeDashboard(store, dash, { timeZone: zone, from: fetchStart });
 
   store.setSetting('timeZone', zone);
@@ -266,4 +313,4 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }
 
-module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, mergeDaily, isPermanent, mainSleep };
+module.exports = { buildRecords, computeSyncWindow, runSync, storeDashboard, mergeDaily, isPermanent, mainSleep, redateSleep };

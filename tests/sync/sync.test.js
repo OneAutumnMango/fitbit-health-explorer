@@ -476,3 +476,68 @@ test('intraday: a 25-hour day is covered by contiguous chunks of at most 24 hour
     if (i) assert.equal(from, chunks[i - 1][1]);
   });
 });
+
+const slept = (start, end, extra = {}) => ({
+  start, end, durationMin: 420, asleepMin: 400, stages: {}, stageTimeline: [], main: true, ...extra,
+});
+
+test('a time zone change moves stored sleep to the new local dates', async () => {
+  const s = freshStore();
+  const session = slept('2026-06-10T04:00:00Z', '2026-06-10T11:00:00Z');
+  storeDashboard(s, { sleep: { sessions: [session] } }, { timeZone: 'UTC', from: '2026-06-01' });
+  s.setSetting('timeZone', 'UTC');
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dashboard()), timeZone: 'Pacific/Auckland' });
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dashboard()), timeZone: 'Pacific/Honolulu' });
+  const moved = s.getSleepSessions().find((x) => x.start === session.start);
+  assert.equal(moved.date, '2026-06-10');
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dashboard()), timeZone: 'Pacific/Auckland' });
+  assert.equal(s.getSleepSessions().find((x) => x.start === session.start).date, '2026-06-10');
+  // 11:00 UTC is already the next day in Kiritimati (UTC+14).
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dashboard()), timeZone: 'Pacific/Kiritimati' });
+  assert.equal(s.getSleepSessions().find((x) => x.start === session.start).date, '2026-06-11');
+  assert.equal(s.getDailyMetric('2026-06-10').sleepDurationMin, null);
+  assert.equal(s.getDailyMetric('2026-06-11').sleepDurationMin, 420);
+});
+
+test('a sleep revision that moves to another date clears the old day', () => {
+  const s = freshStore();
+  const options = { timeZone: 'UTC', from: '2026-06-11' };
+  storeDashboard(s, { sleep: { sessions: [slept('2026-06-10T16:00:00Z', '2026-06-10T23:30:00Z')] } }, { timeZone: 'UTC', from: '2026-06-10' });
+  assert.equal(s.getDailyMetric('2026-06-10').sleepDurationMin, 420);
+  const dates = storeDashboard(s, { sleep: { sessions: [slept('2026-06-10T17:00:00Z', '2026-06-11T00:30:00Z')] } }, options);
+  assert.equal(s.getDailyMetric('2026-06-10').sleepDurationMin, null);
+  assert.equal(s.getDailyMetric('2026-06-10').sleepStart, null);
+  assert.equal(s.getDailyMetric('2026-06-11').sleepDurationMin, 420);
+  assert.ok(dates.includes('2026-06-10'));
+});
+
+test('after more than 90 days offline the gap is noted once for the history fetch', async () => {
+  const s = freshStore();
+  s.setSyncState({ lastSyncedDate: '2026-01-01' });
+  const now = new Date('2026-06-22T12:00:00Z');
+  const dash = dashboard();
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dash), now, timeZone: 'UTC' });
+  assert.deepEqual(s.getSyncState().gap, { from: '2026-01-01', to: '2026-03-25' });
+  // A later run that still has the same last sync date does not start it again.
+  s.setSyncState({ gap: null, lastSyncedDate: '2026-01-01' });
+  await runSync({ store: s, accessToken: 't', health: fakeHealth(dash), now, timeZone: 'UTC' });
+  assert.equal(s.getSyncState().gap, null);
+});
+
+test('another Google account starts the history fetch and sync over', async () => {
+  const s = freshStore();
+  const as = (id) => ({ ...fakeHealth(dashboard()), getAccountId: async () => id });
+  const run = (id) => runSync({ store: s, accessToken: 't', health: as(id), timeZone: 'UTC' });
+  await run('one');
+  const kept = { daily: { cursor: '2025-01-01' } };
+  s.setSyncState({ backfill: kept, intradayMarks: { hr: '2026-01-01T00:00:00.000Z' }, gap: { from: 'a', to: 'b' } });
+  await run('one');
+  assert.deepEqual(s.getSyncState().backfill, kept);
+  await run(null); // unknown: nothing is assumed
+  assert.deepEqual(s.getSyncState().backfill, kept);
+  s.setSyncState({ lastSyncedDate: '2025-01-01' });
+  await run('two');
+  assert.equal(s.getSyncState().backfill, null);
+  assert.equal(s.getSyncState().gap, null);
+  assert.equal(s.getSyncState().account, 'two');
+});

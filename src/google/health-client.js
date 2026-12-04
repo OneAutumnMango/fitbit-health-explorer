@@ -181,6 +181,17 @@ async function getTimeZone({ accessToken, request: send = retryingRequest }) {
   }
 }
 
+// An id of the connected account, or null if Google does not tell.
+async function getAccountId({ accessToken, request: send = retryingRequest }) {
+  try {
+    const identity = await send(accessToken, 'GET', '/v4/users/me/identity');
+    return identity.healthUserId || identity.name || null;
+  } catch (e) {
+    log(`account identity unavailable: ${e.message}`);
+    return null;
+  }
+}
+
 // Builds the full dashboard for the `days` calendar dates ending local today, or
 // for the dates [start, end) when those are given.
 async function getDashboard({
@@ -404,5 +415,5 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
 }
 
 module.exports = {
-  getDashboard, getTimeZone, createFetchers, listAll, withRetry, request, SCOPES,
+  getDashboard, getTimeZone, getAccountId, createFetchers, listAll, withRetry, request, SCOPES,
 };

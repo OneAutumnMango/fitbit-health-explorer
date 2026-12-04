@@ -91,14 +91,20 @@ class DataStore {
     ).all(start || '', end || '9999-99-99').map((row) => JSON.parse(row.json));
   }
 
+  // A transaction inside another one is part of it.
   _transaction(fn) {
+    if (this.inTransaction) return fn();
     this.db.exec('BEGIN');
+    this.inTransaction = true;
     try {
-      fn();
+      const result = fn();
       this.db.exec('COMMIT');
+      return result;
     } catch (e) {
       this.db.exec('ROLLBACK');
       throw e;
+    } finally {
+      this.inTransaction = false;
     }
   }
 
@@ -237,21 +243,47 @@ class DataStore {
   // ---- sleep sessions ----
   // A session belongs to the local date on which it ended. It replaces stored
   // sessions that overlap it, because Google may revise a session's start.
-  // Sessions of the same call never replace each other.
+  // Sessions of the same call never replace each other. Returns the dates that a
+  // replaced session left or moved to, when a revision changed its date.
   upsertSleepSessions(sessions, timeZone) {
     const complete = sessions.filter((s) => s.start && s.end);
     const remove = this.db.prepare(
       'DELETE FROM sleep_sessions WHERE julianday(start) < julianday(?) AND julianday("end") > julianday(?)');
+    const replaced = this.db.prepare(
+      'SELECT date FROM sleep_sessions WHERE julianday(start) < julianday(?) AND julianday("end") > julianday(?)');
+    const moved = new Set();
     const insert = this.db.prepare(
       `INSERT INTO sleep_sessions (start, "end", date, is_main, json) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(start) DO UPDATE SET "end" = excluded."end", date = excluded.date,
          is_main = excluded.is_main, json = excluded.json`);
     this._transaction(() => {
-      for (const s of complete) remove.run(s.end, s.start);
+      for (const s of complete) {
+        const date = localDate(s.end, timeZone || 'UTC');
+        for (const old of replaced.all(s.end, s.start)) {
+          if (old.date !== date) moved.add(old.date).add(date);
+        }
+        remove.run(s.end, s.start);
+      }
       for (const s of complete) {
         insert.run(s.start, s.end, localDate(s.end, timeZone || 'UTC'), s.nap ? 0 : 1, JSON.stringify(s));
       }
     });
+    return [...moved];
+  }
+  // File every session under its end date in `timeZone`. Returns the dates that
+  // lost or gained one.
+  redateSleepSessions(timeZone) {
+    const update = this.db.prepare('UPDATE sleep_sessions SET date = ? WHERE start = ?');
+    const changed = new Set();
+    this._transaction(() => {
+      for (const row of this.db.prepare('SELECT start, "end", date FROM sleep_sessions').all()) {
+        const date = localDate(row.end, timeZone);
+        if (date === row.date) continue;
+        update.run(date, row.start);
+        changed.add(row.date).add(date);
+      }
+    });
+    return [...changed];
   }
   // Inclusive date range, oldest first.
   getSleepSessions(fromDate, toDate) {

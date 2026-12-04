@@ -40,7 +40,7 @@ function backfillProgress(store, { target, today }) {
     ...states.filter((s) => s.refused).map((s) => s.name), ...Object.keys(missedTypes(store)),
   ])];
   return {
-    done: states.every((s) => s.cursor <= target),
+    done: states.every((s) => s.cursor <= target) && !store.getSyncState().gap,
     oldest: newest && newest <= today ? newest : null,
     target,
     ...(refused.length && { refused }),
@@ -138,12 +138,21 @@ function nextMissed(store, { today, now }) {
   return Object.entries(missedTypes(store)).find(([, m]) => m.tried !== today && !recentlyFailed(m, now)) || null;
 }
 
-// Ask again for the newest chunk of what was refused (all of it for ECG).
+// The smallest range holding both; `a` may be missing.
+const hull = (a, b) => (a
+  ? { from: a.from < b.from ? a.from : b.from, to: a.to > b.to ? a.to : b.to }
+  : b);
+
+// Ask again for one chunk of what was refused (all of it for ECG). A pass walks
+// from the newest chunk to the oldest, one per step, so that a chunk refused for
+// good does not hide the older ones. `at` is where the pass has got to and `left`
+// what it found still refused; that is all the next day's pass asks for.
 async function retryMissed(context, [name, entry]) {
   const { store, today, now } = context;
-  let from = name === 'ecg' ? entry.from : addDays(entry.to, -CHUNK_DAYS);
+  const at = entry.at || entry.to;
+  let from = name === 'ecg' ? entry.from : addDays(at, -CHUNK_DAYS);
   if (from < entry.from) from = entry.from;
-  const range = { ...context, from, to: entry.to };
+  const range = { ...context, from, to: at };
   let refused;
   try {
     if (Object.hasOwn(EXTRAS, name)) {
@@ -153,9 +162,35 @@ async function retryMissed(context, [name, entry]) {
     saveMissed(store, name, { ...entry, failed: now.toISOString() });
     throw error;
   }
-  if (name !== 'ecg') rescore(store, from, addDays(entry.to, -1));
-  if (refused) saveMissed(store, name, { from: entry.from, to: entry.to, tried: today });
-  else saveMissed(store, name, from > entry.from ? { from: entry.from, to: from } : null);
+  if (name !== 'ecg') rescore(store, addDays(from, -1), addDays(at, -1));
+  const left = refused ? hull(entry.left, { from, to: at }) : entry.left;
+  if (from > entry.from) saveMissed(store, name, { from: entry.from, to: entry.to, at: from, ...(left && { left }) });
+  else saveMissed(store, name, left ? { ...left, tried: today } : null);
+}
+
+// 30 days of the gap left by time offline, newest first. What Google refuses of
+// it is asked for again like any other refusal.
+async function gapChunk(context, gap) {
+  const { store, today, now, target } = context;
+  const floor = gap.from > target ? gap.from : target;
+  let from = addDays(gap.to, -CHUNK_DAYS);
+  if (from < floor) from = floor;
+  if (from >= gap.to) { store.setSyncState({ gap: null }); return; }
+  try {
+    const chunk = await dailyChunk({ ...context, from, to: gap.to, last: from === floor });
+    remember(store, chunk.refused, { from, to: gap.to, today });
+  } catch (error) {
+    store.setSyncState({ gap: { ...gap, failed: now.toISOString() } });
+    throw error;
+  }
+  rescore(store, addDays(from, -1), addDays(gap.to, -1));
+  store.setSyncState({ gap: from > floor ? { from: gap.from, to: from } : null });
+}
+
+// The gap, if it can be worked on now.
+function nextGap(store, { now }) {
+  const { gap } = store.getSyncState();
+  return gap && !recentlyFailed(gap, now) ? gap : null;
 }
 
 // One local day of one intraday type. Returns false when Google refuses it.
@@ -191,14 +226,20 @@ async function backfillStep({
   const stream = nextStream(streamStates(store, today), { target, today, now });
   const context = { store, accessToken, health, zone, now };
   const remaining = () => !!nextStream(streamStates(store, today), { target, today, now })
-    || !!nextMissed(store, { today, now });
+    || !!nextMissed(store, { today, now }) || !!nextGap(store, { now });
+  // The gap is recent history, so it comes first.
+  const gap = nextGap(store, { now });
+  if (gap) {
+    await gapChunk({ ...context, today, target }, gap);
+    return { remaining: remaining() };
+  }
   // Missed types come before a stream that failed recently, after all others.
   const missed = nextMissed(store, { today, now });
   if (missed && (!stream || recentlyFailed(stream, now))) {
     await retryMissed({ ...context, today }, missed);
     return { remaining: remaining() };
   }
-  if (!stream) return { remaining: false };
+  if (!stream) return { remaining: false, idle: true };
 
   const { name, cursor } = stream;
   const save = (state) => store.setSyncState({

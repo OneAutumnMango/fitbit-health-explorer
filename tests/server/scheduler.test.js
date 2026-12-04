@@ -133,3 +133,17 @@ test('stop ends the loop', async () => {
   assert.equal(steps, seen);
   assert.equal(s.status().backfilling, false);
 });
+
+test('a step with nothing to do keeps the last backfill error', async () => {
+  const results = [new Error('boom'), { remaining: false, idle: true }, { remaining: false }];
+  const s = createScheduler({
+    run: async () => {},
+    step: async () => { const next = results.shift(); if (next instanceof Error) throw next; return next; },
+  });
+  await s.runNow(); await wait();
+  assert.equal(s.status().backfillError, 'boom');
+  await s.runNow(); await wait();
+  assert.equal(s.status().backfillError, 'boom');
+  await s.runNow(); await wait();
+  assert.equal(s.status().backfillError, null);
+});

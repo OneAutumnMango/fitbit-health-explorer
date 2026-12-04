@@ -24,7 +24,8 @@ function createScheduler({ run, step, intervalMs = 3600000, stepDelayMs = 1000 }
     looping = true;
     while (!stopped && !paused && !current) {
       stepping = Promise.resolve().then(step).then((result) => {
-        backfillError = null;
+        // A step that found nothing to do says nothing about the last failure.
+        if (!result?.idle) backfillError = null;
         return !!result?.remaining;
       }, (e) => {
         paused = true;

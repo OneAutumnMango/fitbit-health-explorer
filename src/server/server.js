@@ -12,12 +12,12 @@ const { createScheduler } = require('./scheduler');
 const { getStore } = require('../store/db');
 const { createAuth } = require('../google/auth');
 const health = require('../google/health-client');
-const { runSync } = require('../sync/sync');
+const { runSync, redateSleep } = require('../sync/sync');
 const { backfillStep, backfillProgress, backfillTarget } = require('../sync/backfill');
 const { localDate } = require('../core/dates');
 const queries = require('../core/queries');
 const { DATASETS, FORMATS, exportChunks } = require('../core/export');
-const { rescoreAll, ensureScoreVersion } = require('../core/scoring');
+const { rescoreAll, ensureScoreVersion, SCORE_VERSION } = require('../core/scoring');
 const { getCachedInsights, getTrends } = require('../core/insights');
 
 const MAX_BODY_BYTES = 10 * 1024;
@@ -260,6 +260,9 @@ function main() {
   catch (e) { console.error(e.message); process.exit(1); }
 
   const store = getStore({ dir: config.dataDir });
+  // Sleep stored before a time zone change used to keep its old date.
+  const zone = config.timeZone || store.getSetting('timeZone');
+  if (zone && store.getSetting('scoreVersion') !== SCORE_VERSION) redateSleep(store, zone);
   const auth = createAuth({
     dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
   });
@@ -271,7 +274,7 @@ function main() {
     },
     step: async () => {
       const { connected, needsReconnect } = auth.status();
-      if (!connected || needsReconnect) return { remaining: false };
+      if (!connected || needsReconnect) return { remaining: false, idle: true };
       return backfillStep({
         store, accessToken: await auth.getAccessToken(), health,
         timeZone: config.timeZone, startDate: config.backfillStart,
