@@ -315,7 +315,8 @@
   // ---------- tabs ----------
   const TABS = [
     ['home', 'Home'], ['sleep', 'Sleep'], ['rhythm', 'Heart rhythm'], ['recovery', 'Recovery'],
-    ['training', 'Training'], ['activity', 'Activity'], ['day', 'Day'], ['body', 'Body'], ['info', 'Info'],
+    ['training', 'Training'], ['activity', 'Activity'], ['day', 'Day'], ['body', 'Body'], ['trends', 'Trends'],
+    ['info', 'Info'],
   ].map(([id, label]) => ({ id, label }));
   const known = new Set(TABS.map((t) => t.id));
   const registry = new Map();
@@ -629,8 +630,8 @@
   // mark on the baseline; a date without data has nothing. Too many dates for
   // the width are averaged in groups.
   // series: [{name, values, cls, pattern}]
-  // x is dates unless `xAxis` {title, label(value), row(value)} says otherwise;
-  // then no groups are averaged.
+  // x is dates unless `xAxis` {title, label(value), row(value), every} says
+  // otherwise; then no groups are averaged. `every` labels each bar.
   function barChart({ title, unit = '', x, series, height = 220, valueFormat = fmtNum, xAxis }) {
     const axis = xAxis || { title: 'Date', label: fmtDate, row: fmtDateYear };
     const hasValue = (columns, i) => columns.some((v) => Number.isFinite(v[i]));
@@ -649,8 +650,9 @@
         height, ticks, xTitle: axis.title, label: summaryOf(title, unit, series),
         xLabels: (plotW) => {
           const slot = plotW / bins.x.length;
-          const picked = labelIndexes(bins.x.length, width < 420 ? 3 : 5);
-          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: axis.label(bins.x[i]), anchor: anchorFor(n, picked.length) }));
+          const picked = labelIndexes(bins.x.length, axis.every ? bins.x.length : width < 420 ? 3 : 5);
+          return picked.map((i, n) => ({ at: (i + 0.5) * slot, text: axis.label(bins.x[i]),
+            anchor: axis.every ? 'middle' : anchorFor(n, picked.length) }));
         },
       });
       const slot = f.plotW / bins.x.length;

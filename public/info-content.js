@@ -231,6 +231,46 @@
       ],
       refs: [26, 27, 28],
     },
+    longTerm: {
+      title: 'Weekly and monthly averages',
+      label: 'app estimate',
+      what: 'Your averages per week and per month, and this month against the one before.',
+      how: [
+        'Weeks run Monday to Sunday; the last 26 are shown, and the last 12 calendar months, ending on the shown date.',
+        'A week needs 3 days with the measure and a month 5, else it is a gap.',
+        'For steps, at least 3 days were recommended for a weekly average and 5 for a monthly one [29].',
+        'The difference is this month\'s average minus last month\'s, when both have one.',
+      ],
+      inputs: 'Daily steps, minutes asleep, resting heart rate, HRV, active zone minutes, load and weighings.',
+      limits: [
+        'The 3 and 5 day minimums are established for steps only [29]. Using them for the other measures is an app estimate.',
+        'The current week and month may be partial. Today\'s unfinished steps, active zone minutes and load are left out.',
+        'A day Google reports nothing for is left out rather than counted as zero.',
+        'The header\'s time range does not apply.',
+      ],
+      refs: [29],
+    },
+    weekdays: {
+      title: 'By day of the week',
+      label: 'app estimate',
+      what: 'Your average for each day of the week, Monday to Sunday. It describes; it does not rank days or advise.',
+      how: [
+        'The 12 weeks ending on the shown date, with your work days from Settings marked.',
+        'Sleep, Recovery, resting heart rate and HRV count on the date the night ends on, so Saturday is Friday night.',
+        'Bedtime and wake time use main sleeps and are averaged around the clock.',
+        'A weekday needs 4 values, else it shows how many it has.',
+        'A study of 73 million nights found weekend sleep 20-35 minutes longer, bedtime 30-40 minutes later and getting up 60-80 minutes later [30].',
+      ],
+      inputs: 'Daily sleep, sleep score, Recovery, resting heart rate, HRV, load, steps and active zone minutes.',
+      limits: [
+        'The minimum of 4 values is this app\'s choice.',
+        'Weekday differences in sleep length and timing are common [30]. For the measures other than sleep, no research was checked.',
+        'Today\'s unfinished steps, load and active zone minutes are left out.',
+        'A day Google reports nothing for is left out rather than counted as zero.',
+        'Weight is not compared by weekday.',
+      ],
+      refs: [30],
+    },
   };
 
   const references = [
@@ -262,6 +302,8 @@
     { n: 26, authors: 'Alavi A, Bogu GK, Wang M, et al.', title: 'Real-time alerting system for COVID-19 and other stress events using wearable data', journal: 'Nature Medicine', year: 2022, url: 'https://europepmc.org/article/PMC/PMC8799466' },
     { n: 27, authors: 'Natarajan A, Su HW, Heneghan C', title: 'Assessment of physiological signs associated with COVID-19 measured using wearable devices', journal: 'NPJ Digital Medicine', year: 2020, url: 'https://europepmc.org/article/PMC/PMC7705652' },
     { n: 28, authors: 'Esmaeilpour Z, Natarajan A, Su HW, et al.', title: 'Detection of Common Respiratory Infections, Including COVID-19, Using Consumer Wearable Devices in Health Care Workers: Prospective Model Validation Study', journal: 'JMIR Formative Research', year: 2024, url: 'https://europepmc.org/article/PMC/PMC11292157' },
+    { n: 29, authors: 'Yao J, Tan CS, Lim N, Tan J, Chen C, Müller-Riemenschneider F', title: 'Number of daily measurements needed to estimate habitual step count levels using wrist-worn trackers and smartphones in 212,048 adults', journal: 'Scientific Reports', year: 2021, url: 'https://europepmc.org/article/PMC/PMC8100112', note: 'Steps only.' },
+    { n: 30, authors: 'Scott H, Lechat B, Sansom K, et al.', title: 'Variations in sleep duration and timing: weekday and seasonal variations in sleep are common in an analysis of 73 million nights from an objective sleep tracker', journal: 'Sleep', year: 2025, url: 'https://pubmed.ncbi.nlm.nih.gov/40220318/', note: 'Abstract only.' },
   ];
 
   // Heart rhythm data is not a score, so it has no label or references.

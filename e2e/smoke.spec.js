@@ -17,6 +17,7 @@ const EXPECTED = {
   activity: { figures: 6, drawn: ['rect.heat-steps'] },
   day: { figures: 3, drawn: ['rect.worn'] },
   body: { figures: 3, drawn: [] },
+  trends: { figures: 3, drawn: [] },
   info: { figures: 0, drawn: [] },
 };
 // The data marks of a line or bar chart, as opposed to its axes and grid.

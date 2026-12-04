@@ -3,7 +3,8 @@ const assert = require('node:assert');
 const content = require('../../public/info-content');
 
 const KEYS = ['hrvStatus', 'recovery', 'sleep', 'sri', 'load', 'fitnessAge', 'wearTime', 'restingHr', 'steps',
-  'socialJetlag', 'sleepSpread', 'sleepDebt', 'vitalsWatch'];
+  'socialJetlag', 'sleepSpread', 'sleepDebt', 'vitalsWatch',
+  'longTerm', 'weekdays'];
 
 test('every score has a complete entry', () => {
   assert.deepEqual(Object.keys(content.stats).sort(), [...KEYS].sort());
@@ -83,4 +84,18 @@ test('the vitals watch entry carries its rules, limits and references', () => {
   const how = entry.how.join(' ');
   assert.ok(how.includes('Both were reported to change with illness [27]. In this app they never change the result.'));
   for (const rule of [/4 bpm/, /3 bpm/, /90 days/, /at least 7/, /30 days/, /at least 14/]) assert.match(how, rule);
+});
+
+test('the Trends entries say what is established and what is not', () => {
+  const { longTerm, weekdays } = content.stats;
+  assert.deepEqual([longTerm.label, longTerm.refs], ['app estimate', [29]]);
+  assert.deepEqual([weekdays.label, weekdays.refs], ['app estimate', [30]]);
+  const long = longTerm.limits.join(' ');
+  assert.match(long, /established for steps only/);
+  assert.match(long, /left out rather than counted as zero/);
+  const week = weekdays.limits.join(' ');
+  assert.match(week, /minimum of 4 .*this app's choice/);
+  assert.match(week, /no research was checked/i);
+  assert.match(week, /left out rather than counted as zero/);
+  assert.match(content.references.find((r) => r.n === 30).note, /abstract only/i);
 });

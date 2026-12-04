@@ -65,7 +65,7 @@ test('sleep timeline: only reported segments', () => {
 
 test('the URL hash picks a known tab, else Home', () => {
   assert.deepEqual(UI.TABS.map((t) => t.label),
-    ['Home', 'Sleep', 'Heart rhythm', 'Recovery', 'Training', 'Activity', 'Day', 'Body', 'Info']);
+    ['Home', 'Sleep', 'Heart rhythm', 'Recovery', 'Training', 'Activity', 'Day', 'Body', 'Trends', 'Info']);
   assert.equal(UI.tabFromHash('#sleep'), 'sleep');
   assert.equal(UI.tabFromHash('#rhythm'), 'rhythm');
   assert.equal(UI.tabFromHash(''), 'home');

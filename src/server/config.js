@@ -7,7 +7,7 @@ const STATIC_FILES = new Map([
   ['/styles.css', ['styles.css', 'text/css']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
   ...['renderer', 'api', 'info-content', 'charts', 'tooltip',
-    ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'].map((tab) => `tabs/${tab}`),
+    ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'trends', 'info'].map((tab) => `tabs/${tab}`),
   ].map((name) => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
 ]);
 const STATIC_PATHS = ['/index.html', ...STATIC_FILES.keys()];
