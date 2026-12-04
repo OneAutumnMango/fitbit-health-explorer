@@ -132,8 +132,14 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
       'Content-Disposition': `attachment; filename="${name}.${format}"`,
     });
     const all = async function* () {
-      yield first.value;
-      yield* chunks;
+      try {
+        yield first.value;
+        yield* chunks;
+      } catch (e) {
+        // HTTP/1.0 ends a body by closing, so only a reset says it was cut.
+        if (req.httpVersion === '1.0') req.socket.resetAndDestroy();
+        throw e;
+      }
     };
     try {
       await pipeline(Readable.from(all()), res);

@@ -94,3 +94,16 @@ test('paging from a date reads each page from one lower bound', async (t) => {
   // Two lower bounds make SQLite scan again from the first one on every page.
   for (const sql of queries) assert.equal(sql.match(/minute >=? \?/g).length, 1, sql);
 });
+
+test('ECG CSV has one sample per row, so no cell outgrows a spreadsheet', async (t) => {
+  const store = open(t);
+  store.upsertEcg([
+    { id: 'a', start: '2026-06-01T00:00:00Z', avgHr: 60, result: 'OK', samplingHz: 250, scaling: 100, waveform: new Array(7500).fill(-12) },
+    { id: 'b', start: '2026-06-02T00:00:00Z', waveform: [] },
+  ]);
+  const lines = (await collect(store, { dataset: 'ecg', format: 'csv' })).join('').trimEnd().split('\r\n');
+  assert.equal(lines[0], 'id,start,avgHr,result,samplingHz,scaling,sample,value');
+  assert.equal(lines.length, 7502);
+  assert.equal(lines[1], 'a,2026-06-01T00:00:00Z,60,OK,250,100,0,-12');
+  assert.equal(lines.at(-1), 'b,2026-06-02T00:00:00Z,,,,,,');
+});

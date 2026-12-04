@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const net = require('net');
 const { createServer } = require('../../src/server/server');
 const { loadConfig } = require('../../src/server/config');
 const { DataStore } = require('../../src/store/db');
@@ -13,7 +14,7 @@ async function start(t) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections(); server.close(); store.close(); });
   const get = (p) => fetch(`http://127.0.0.1:${server.address().port}${p}`);
-  return { get, store };
+  return { get, store, port: server.address().port };
 }
 
 test('view routes answer {success, data} on an empty store', async (t) => {
@@ -115,4 +116,27 @@ test('the heart rhythm notice does not depend on daily metrics', async (t) => {
   assert.deepEqual(data.notice, { type: 'irn', id: 'n', start: at, result: null });
   assert.equal(data.dashboard, null);
   assert.deepEqual(data.scores, { date: null, today: null, series: [] });
+});
+
+test('an HTTP/1.0 export that fails part way ends in a reset, not a clean close', async (t) => {
+  const { port, store } = await start(t);
+  const rows = [];
+  for (let i = 0; i < 6000; i++) {
+    rows.push({ minute: `${new Date(Date.UTC(2026, 5, 1) + i * 60000).toISOString().slice(0, 16)}Z`, steps: i });
+  }
+  store.upsertStepMinutes(rows);
+  const page = store.getSamplePage.bind(store);
+  let calls = 0;
+  store.getSamplePage = (...args) => { if (calls++) throw new Error('boom'); return page(...args); };
+  t.mock.method(console, 'error', () => {});
+  const error = await new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write('GET /api/export?dataset=steps&format=csv HTTP/1.0\r\nHost: localhost\r\n\r\n');
+    });
+    let failure = null;
+    socket.on('data', () => {});
+    socket.on('error', (e) => { failure = e; });
+    socket.on('close', () => resolve(failure));
+  });
+  assert.equal(error?.code, 'ECONNRESET');
 });

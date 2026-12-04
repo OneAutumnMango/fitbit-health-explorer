@@ -29,6 +29,13 @@ const dated = (rows, { from, to, timeZone }, instant) => rows.filter((row) => {
   const date = localDate(row[instant], timeZone);
   return (!from || date >= from) && (!to || date <= to);
 });
+// One page per recording; one without samples still has its row.
+function* samplesOf(recordings) {
+  for (const { waveform, ...recording } of recordings) {
+    yield waveform?.length ? waveform.map((value, sample) => ({ ...recording, sample, value })) : [recording];
+  }
+}
+
 const RECORDS = {
   daily: { rows: (store, { from, to }) => store.getMetricsRange(from, to) },
   scores: { rows: (store, { from, to }) => store.getScoresRange(from, to) },
@@ -47,6 +54,9 @@ const RECORDS = {
   ecg: {
     columns: ['id', 'start', 'avgHr', 'result', 'samplingHz', 'scaling', 'waveform'],
     rows: (store, range) => dated(store.getEcg().reverse(), range, 'start'),
+    // A waveform in one cell is longer than a spreadsheet takes, so CSV has a
+    // row per sample.
+    csv: { columns: ['id', 'start', 'avgHr', 'result', 'samplingHz', 'scaling', 'sample', 'value'], pages: samplesOf },
   },
   irn: {
     columns: ['id', 'start', 'end', 'windows'],
@@ -85,9 +95,9 @@ async function* exportChunks(store, { dataset, format, from, to, timeZone }) {
     pages = samplePages(store, kind, range);
   } else {
     const rows = RECORDS[dataset].rows(store, range);
-    columns = RECORDS[dataset].columns
-      || [...new Set(['date', ...rows.flatMap((row) => Object.keys(row))])];
-    pages = slices(rows);
+    const shape = (format === 'csv' && RECORDS[dataset].csv) || { columns: RECORDS[dataset].columns, pages: slices };
+    columns = shape.columns || [...new Set(['date', ...rows.flatMap((row) => Object.keys(row))])];
+    pages = shape.pages(rows);
   }
 
   // The first page is read before anything is produced, so that a failure to
