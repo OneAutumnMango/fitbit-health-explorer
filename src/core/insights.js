@@ -1,6 +1,7 @@
 // insights.js — read-only view payloads built from the local store.
 const { addDays } = require('./baselines');
 const { rhythmNotice } = require('./queries');
+const { compare } = require('./compare');
 
 // Trend series for the last `days` stored days.
 function getTrends(store, { days = 30 } = {}) {
@@ -80,6 +81,12 @@ function cachedScores(store, days) {
   };
 }
 
+// The newest stored day, the dashboard's end date, against the days before it.
+function cachedCompare(store) {
+  const all = store.getAllMetrics();
+  return compare(all, all.at(-1).date, store.getSettings().sleepNeedBaseMinutes);
+}
+
 // Assemble the full insights payload purely from the local store (no network).
 function assembleFromStore(store, days) {
   const dashboard = buildDashboardFromStore(store, days);
@@ -87,6 +94,7 @@ function assembleFromStore(store, days) {
   return {
     dashboard,
     scores: cachedScores(store, days),
+    compare: cachedCompare(store),
     sync: store.getSyncState(),
   };
 }
@@ -98,7 +106,7 @@ function getCachedInsights(store, { days = 30, now = new Date() } = {}) {
   let payload = assembleFromStore(store, days);
   if (!payload) {
     if (!notice) return null;
-    payload = { dashboard: null, scores: cachedScores(store, days), sync: store.getSyncState() };
+    payload = { dashboard: null, scores: cachedScores(store, days), compare: null, sync: store.getSyncState() };
   }
   payload.cached = true;
   payload.tracker = store.getSetting('tracker') ?? null;

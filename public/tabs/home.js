@@ -70,6 +70,35 @@
     ]);
   }
 
+  // Each value of the compared day beside the mean of the 7 days before it.
+  function compareCard({ date, headline, steps, sleep, restingHr }) {
+    // Today by the browser's clock, as on the Day tab.
+    const isToday = date === new Date().toLocaleDateString('en-CA');
+    const item = (label, m, fmt, places, unit, note) => {
+      let text = 'needs 3 earlier days';
+      if (m.average != null) {
+        const step = 10 ** places;
+        const by = m.difference == null ? null : Math.round(m.difference * step) / step;
+        const mean = fmt(Math.round(m.average * step) / step);
+        text = by == null ? `average ${mean}`
+          : by === 0 ? `same as ${mean}`
+            : `${fmt(Math.abs(by))} ${by > 0 ? 'above' : 'below'} ${mean}`;
+      }
+      return UI.stat(label, m.current == null ? '—' : fmt(m.current), unit,
+        note && m.current != null ? `${note} · ${text}` : text);
+    };
+    const card = UI.card('vs your 7-day average', { sub: UI.fmtDate(date), wide: true });
+    card.append(
+      headline ? h('p', { text: headline }) : '',
+      UI.stats([
+        item('Steps', steps, UI.fmtNum, 0, 'steps', isToday ? 'so far' : null),
+        item('Time asleep', sleep, UI.fmtDuration, 0),
+        item('Resting heart rate', restingHr, UI.fmtNum, 1, 'bpm'),
+      ]),
+    );
+    return card;
+  }
+
   const linkTo = (card, id, text) => { card.append(h('a', { class: 'card-link', href: '#' + id, text })); return card; };
 
   // The latest main sleep; naps are never "last night".
@@ -173,7 +202,7 @@
     },
     render(root, { insights, trends, workout, nights }, ctx) {
       // With a heart rhythm notice but no daily rows, `dashboard` is null.
-      const { dashboard, scores, notice } = insights || {};
+      const { dashboard, scores, notice, compare } = insights || {};
       root.append(noticeBox(notice) || '');
       if (!dashboard && !workout && !nights.length) {
         root.append(UI.emptyState('No data to show yet',
@@ -185,6 +214,7 @@
       root.append(
         UI.section(scores?.date ? `Scores · ${UI.fmtDate(scores.date)}` : 'Scores'),
         scoreCards(scores, dashboard?.profile, { ...ctx, onSettings: ctx.openSettings }),
+        ...(compare ? [UI.section('Compared with your average'), h('div', { class: 'grid' }, [compareCard(compare)])] : []),
         UI.section('Latest'),
         h('div', { class: 'grid' }, [
           lastNight(nights, device),

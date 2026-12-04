@@ -379,3 +379,65 @@ test('body with neither weight nor body fat keeps the big empty state', (t) => {
   assert.match(doc.body.textContent, /No weight recorded in this range/);
   assert.equal(cardOf(doc, 'Body fat'), undefined);
 });
+
+const metric = (current, average, difference, count = 7) => ({ current, average, difference, count });
+const COMPARED = 'Compared with your average';
+
+function renderHome(t, compare) {
+  const doc = install(t);
+  load('tabs/home.js');
+  UI.getTab('home').render(doc.body, {
+    insights: {
+      dashboard: { profile: {}, sleep: { latest: null }, activity: {}, recovery: { restingHeartRate: {} } },
+      scores: { today: null }, compare,
+    },
+    trends: { metrics: [], scores: [] }, workout: undefined, nights: [],
+  }, { openInfo() {}, openSettings() {} });
+  return doc;
+}
+
+const comparison = (date, fields = {}) => ({
+  date, headline: 'You slept 1h below your sleep need.',
+  steps: metric(4500, 4000, 500), sleep: metric(420, 450, -30), restingHr: metric(60, 60, 0), ...fields,
+});
+
+test('home compares the day with your average after the scores', (t) => {
+  const doc = renderHome(t, comparison('2026-06-01'));
+  const headings = doc.body.querySelectorAll('h2').map((el) => el.textContent);
+  assert.equal(headings[1], COMPARED);
+  const card = cardOf(doc, 'vs your 7-day average');
+  assert.match(card.textContent, /You slept 1h below your sleep need\./);
+  assert.deepEqual(statTexts(card), [
+    `Steps${UI.fmtNum(4500)} steps500 above ${UI.fmtNum(4000)}`,
+    'Time asleep7h 0m30m below 7h 30m',
+    'Resting heart rate60 bpmsame as 60',
+  ]);
+  assert.doesNotMatch(card.textContent, /so far/);
+});
+
+test('home shows missing values as a dash and zero as zero, without a headline', (t) => {
+  const doc = renderHome(t, comparison('2026-06-01', {
+    headline: null, steps: metric(0, 0, 0), sleep: metric(null, 450, null), restingHr: metric(60, null, null, 2),
+  }));
+  const card = cardOf(doc, 'vs your 7-day average');
+  assert.deepEqual(statTexts(card), [
+    'Steps0 stepssame as 0', 'Time asleep—average 7h 30m', 'Resting heart rate60 bpmneeds 3 earlier days',
+  ]);
+  assert.equal(card.querySelectorAll('p').length, 1); // only the date
+});
+
+test('home marks steps "so far" only when the compared day is today in local time', (t) => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'Pacific/Auckland';
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-06-01T20:00:00Z') }); // 2 June there
+  const soFar = (date, fields) => statTexts(cardOf(renderHome(t, comparison(date, fields)), 'vs your 7-day average'))
+    .map((text) => text.includes('so far'));
+  assert.deepEqual(soFar('2026-06-02'), [true, false, false]);
+  assert.deepEqual(soFar('2026-06-01'), [false, false, false]);
+  assert.deepEqual(soFar('2026-06-02', { steps: metric(null, 4000, null) }), [false, false, false]);
+});
+
+test('home without a comparison has no section for it', (t) => {
+  assert.doesNotMatch(renderHome(t, null).body.textContent, new RegExp(COMPARED));
+});
