@@ -30,18 +30,38 @@
     { key: 'weight', name: 'Weight', unit: 'kg', trend: true, text: UI.fmtNum, chart: 'kg' },
   ];
   const byKey = new Map(MEASURES.map((m) => [m.key, m]));
-  // The select lists the measures with trends first.
-  const SELECT_ORDER = ['steps', 'asleepMin', 'restingHr', 'hrv', 'azm', 'load', 'weight',
-    'bedtime', 'wake', 'efficiency', 'sleepScore', 'recovery'];
-  let selected = SELECT_ORDER[0]; // kept across redraws
+  // The select; clock times are in the weekday table only.
+  const SELECT = ['steps', 'asleepMin', 'restingHr', 'hrv', 'azm', 'load', 'weight'];
+  const WEEKDAY_ONLY = ['efficiency', 'sleepScore', 'recovery'];
+  let selected = SELECT[0]; // kept across redraws
 
   const withUnit = (m, v) => (v == null || !m.unit ? m.text(v) : `${m.text(v)}${m.unit === '%' ? '' : ' '}${m.unit}`);
 
-  // Why nothing can be charted: `rows` are periods that all have a gap.
-  function shortOf(what, noun, min, rows, m) {
+  // Whether the period holding `end` can still gain days: it is today's, and no
+  // earlier date is picked. `length` cuts a date down to its period.
+  const mondayOf = (date) => UI.shiftDate(date, -((new Date(date).getUTCDay() + 6) % 7));
+  function isOpen(period, end, date) {
+    const today = UI.localToday();
+    if (date && date !== today) return false;
+    return period === 'Week' ? mondayOf(end) === mondayOf(today) : end.slice(0, 7) === today.slice(0, 7);
+  }
+
+  const noAverage = (text) => UI.emptyState('No average yet', text);
+
+  // Why no week or month can be charted, told by the last one.
+  function shortPeriod(period, rows, m, { min, name }, open) {
+    const last = rows.at(-1);
+    const count = last.counts[m.key];
+    const what = m.name.toLowerCase();
+    return noAverage(open
+      ? `This ${period.toLowerCase()} has ${count} of ${min} days with ${what}; needs ${min - count} more.`
+      : `${name(last)} has only ${count} of ${min} days with ${what}.`);
+  }
+
+  function shortWeekday(rows, m, open) {
     const most = Math.max(0, ...rows.map((r) => r.counts[m.key]));
-    return UI.emptyState('No average yet',
-      `${what} needs ${min} ${noun} with ${m.name.toLowerCase()}; the fullest has ${most}, so it needs ${min - most} more.`);
+    return noAverage(`No weekday has ${WEEKDAY_MIN} values of ${m.name.toLowerCase()}. The most any one weekday has is ${most}`
+      + (open ? `, so it needs ${WEEKDAY_MIN - most} more.` : '.'));
   }
 
   function bars({ title, rows, m, x, xAxis }) {
@@ -56,17 +76,18 @@
     });
   }
 
-  function periodChart(period, rows, m, { min, key, label, row, axis }) {
+  function periodChart(period, rows, m, { min, key, label, row, axis, name }, open) {
     if (!m.trend) {
       return UI.emptyState('Not averaged here', `${period}ly averages are not computed for ${m.name.toLowerCase()}.`);
     }
-    if (!rows.some((r) => r.values[m.key] != null)) return shortOf(`A ${period.toLowerCase()}`, 'days', min, rows, m);
+    if (!rows.some((r) => r.values[m.key] != null)) return shortPeriod(period, rows, m, { min, name }, open);
     return bars({ title: `${period}ly average`, rows, m, x: rows.map((r) => r[key]), xAxis: { title: axis, label, row } });
   }
 
-  const weekly = ({ weeks }, m) => [periodChart('Week', weeks, m, {
+  const weekly = ({ weeks, end }, m, { date }) => [periodChart('Week', weeks, m, {
     min: WEEK_MIN, key: 'start', label: UI.fmtDate, row: UI.fmtDateYear, axis: 'Week starting',
-  })];
+    name: (r) => `The week of ${UI.fmtDateYear(r.start)}`,
+  }, isOpen('Week', end, date))];
 
   function signed(m, difference) {
     if (difference == null) return '—';
@@ -75,17 +96,21 @@
     return sign + withUnit(m, Math.abs(difference));
   }
 
-  function monthly({ months, monthChange }, m) {
+  function monthly({ months, monthChange, end }, m, { date }) {
+    const open = isOpen('Month', end, date);
     const chart = periodChart('Month', months, m, {
       min: MONTH_MIN, key: 'month', label: monthText, row: monthText, axis: 'Month',
-    });
+      name: (r) => monthText(r.month),
+    }, open);
     if (!m.trend) return [chart];
     const change = monthChange[m.key];
-    const month = (title, row, value) => UI.stat(`${title} (${monthText(row.month)})`, withUnit(m, value), null,
-      value == null ? `needs ${plural(MONTH_MIN - row.counts[m.key], 'more day')}` : null);
+    const missing = (count, more) => (more
+      ? `needs ${plural(MONTH_MIN - count, 'more day')}` : `only ${count} of ${MONTH_MIN} days`);
+    const month = (title, row, value, more) => UI.stat(`${title} (${monthText(row.month)})`, withUnit(m, value), null,
+      value == null ? missing(row.counts[m.key], more) : null);
     return [UI.stats([
-      month('This month', months.at(-1), change.current),
-      month('Last month', months.at(-2), change.previous),
+      month('This month', months.at(-1), change.current, open),
+      month('Last month', months.at(-2), change.previous, false),
       UI.stat('Difference', signed(m, change.difference)),
     ]), chart];
   }
@@ -109,12 +134,12 @@
     return table;
   }
 
-  function byWeekday(data, m) {
+  function byWeekday(data, m, { date }) {
     const { weekdays } = data;
+    const open = !date || date === UI.localToday(); // the 12 weeks still move on
     let chart;
     if (m.key === 'weight') chart = h('p', { class: 'sub', text: 'Weight is not compared by weekday.' });
-    else if (m.chart === undefined) chart = h('p', { class: 'sub', text: `${m.name} is a clock time, so it is shown in the table only.` });
-    else if (!weekdays.some((r) => r.values[m.key] != null)) chart = shortOf('A weekday', 'values', WEEKDAY_MIN, weekdays, m);
+    else if (!weekdays.some((r) => r.values[m.key] != null)) chart = shortWeekday(weekdays, m, open);
     else {
       chart = bars({
         title: 'Weekday average', rows: weekdays, m, x: weekdays.map((r) => r.weekday),
@@ -136,19 +161,23 @@
   UI.registerTab('trends', {
     load: (api, { date }) => UI.ok(api.getLongTerm({ date })),
     render(root, data, ctx) {
-      if (!data.end) {
+      // A picked date before all data still has an end, with nothing counted.
+      const counted = [...data.weeks, ...data.months, ...data.weekdays]
+        .some((r) => Object.values(r.counts).some((n) => n > 0));
+      if (!counted) {
         root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No trends yet',
           `They appear after your tracker has synced. A week needs ${WEEK_MIN} days with a measure, a month ${MONTH_MIN} and a weekday ${WEEKDAY_MIN}.`,
           { big: true, icon: '↗' }));
         return;
       }
+      const options = (keys) => keys.map((key) => h('option', { value: key, text: byKey.get(key).name }));
       const select = h('select', { id: 'trends-measure' },
-        SELECT_ORDER.map((key) => h('option', { value: key, text: byKey.get(key).name })));
+        [...options(SELECT), h('optgroup', { label: 'By weekday only' }, options(WEEKDAY_ONLY))]);
       const cards = CARDS.map(({ title, info, sub, wide, body }) => {
         const card = UI.card(title, { sub, wide, extra: UI.infoButton(title, info, ctx.openInfo) });
         const box = h('div');
         card.append(box);
-        return { card, draw: () => box.replaceChildren(...body(data, byKey.get(selected))) };
+        return { card, draw: () => box.replaceChildren(...body(data, byKey.get(selected), ctx)) };
       });
       const draw = () => { for (const card of cards) card.draw(); };
       select.value = selected;

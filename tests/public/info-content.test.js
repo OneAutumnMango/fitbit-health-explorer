@@ -99,3 +99,8 @@ test('the Trends entries say what is established and what is not', () => {
   assert.match(week, /left out rather than counted as zero/);
   assert.match(content.references.find((r) => r.n === 30).note, /abstract only/i);
 });
+
+test('the Trends entries say naps are left out of time asleep and efficiency', () => {
+  assert.match(content.stats.weekdays.how.join(' '), /Time asleep and sleep efficiency.*main sleeps only; naps are excluded/);
+  assert.match(content.stats.longTerm.how.join(' '), /Time asleep.*main sleeps only; naps are excluded/);
+});

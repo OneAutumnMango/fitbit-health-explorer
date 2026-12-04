@@ -238,6 +238,7 @@
       how: [
         'Weeks run Monday to Sunday; the last 26 are shown, and the last 12 calendar months, ending on the shown date.',
         'A week needs 3 days with the measure and a month 5, else it is a gap.',
+        'Time asleep uses main sleeps only; naps are excluded.',
         'For steps, at least 3 days were recommended for a weekly average and 5 for a monthly one [29].',
         'The difference is this month\'s average minus last month\'s, when both have one.',
       ],
@@ -257,7 +258,8 @@
       how: [
         'The 12 weeks ending on the shown date, with your work days from Settings marked.',
         'Sleep, Recovery, resting heart rate and HRV count on the date the night ends on, so Saturday is Friday night.',
-        'Bedtime and wake time use main sleeps and are averaged around the clock.',
+        'Time asleep and sleep efficiency, like bedtime and wake time, use main sleeps only; naps are excluded.',
+        'Bedtime and wake time are averaged around the clock.',
         'A weekday needs 4 values, else it shows how many it has.',
         'A study of 73 million nights found weekend sleep 20-35 minutes longer, bedtime 30-40 minutes later and getting up 60-80 minutes later [30].',
       ],

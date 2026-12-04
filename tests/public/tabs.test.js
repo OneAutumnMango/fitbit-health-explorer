@@ -1020,7 +1020,11 @@ test('Trends asks for the long-term view of the header date', async (t) => {
 
 test('Trends has a measure select and three cards, each with an info button', async (t) => {
   const { select, card, opened, doc } = trendsTab(t);
-  assert.equal(select.querySelectorAll('option').length, 12);
+  assert.deepEqual(select.querySelectorAll('option').map((o) => o.getAttribute('value')),
+    ['steps', 'asleepMin', 'restingHr', 'hrv', 'azm', 'load', 'weight', 'efficiency', 'sleepScore', 'recovery']);
+  const group = select.querySelector('optgroup');
+  assert.equal(group.getAttribute('label'), 'By weekday only');
+  assert.deepEqual(group.querySelectorAll('option').map((o) => o.getAttribute('value')), ['efficiency', 'sleepScore', 'recovery']);
   for (const title of CARDS) await card(title).querySelector('button.info-btn').click();
   assert.deepEqual(opened, ['longTerm', 'longTerm', 'weekdays']);
   assert.equal(doc.body.querySelectorAll('figure').length, 3);
@@ -1040,11 +1044,9 @@ test('Trends says how many more days a missing month needs, and follows the meas
   const { card, choose, doc } = trendsTab(t);
   await choose('asleepMin');
   const texts = statTexts(card('Monthly averages'));
-  assert.match(texts[0], /—needs 2 more days$/);
+  assert.match(texts[0], /—only 3 of 5 days$/); // a month long closed
   assert.match(texts[1], /6h 40m$/);
   assert.equal(texts[2], 'Difference—');
-  // No week has the measure.
-  assert.match(card('Weekly averages').textContent, /A week needs 3 days.*needs 3 more/);
   assert.equal(doc.body.querySelectorAll('select').length, 1);
 });
 
@@ -1062,21 +1064,70 @@ test('the weekday table prints clock times and durations, marks work days and co
   assert.doesNotMatch(weekdays.textContent, /needs 0|best/i);
 });
 
-test('the weekday chart is left out for clock times and weight, with a reason', async (t) => {
+test('the weekday chart is left out for weight, and weekday-only measures have no periods', async (t) => {
   const { card, choose } = trendsTab(t);
   const chart = () => card('By day of the week').querySelector('figure');
   assert.ok(chart());
-  for (const [measure, why] of [['bedtime', /table only/], ['wake', /table only/], ['weight', /not compared by weekday/]]) {
-    await choose(measure);
-    assert.equal(chart(), null, measure);
-    assert.match(card('By day of the week').textContent, why);
-  }
+  await choose('weight');
+  assert.equal(chart(), null);
+  assert.match(card('By day of the week').textContent, /not compared by weekday/);
   assert.match(card('Weekly averages').textContent, /weight/);
-  await choose('bedtime');
+  await choose('recovery');
   assert.match(card('Weekly averages').textContent, /not computed/);
   assert.match(card('Monthly averages').textContent, /not computed/);
-  await choose('recovery');
-  assert.match(card('By day of the week').textContent, /A weekday needs 4 .*needs 4 more/);
+});
+
+// Periods without any average, ending on `end`, where an earlier one is fuller than the last.
+function short(end) {
+  return longTerm({
+    end,
+    weeks: [period('start', '2026-01-05', {}, { steps: 2 }), period('start', end, {}, { steps: 1 })],
+    months: [period('month', '2026-01', {}, { steps: 4 }), period('month', end.slice(0, 7), {}, { steps: 2 })],
+    monthChange: filledWith(METRICS, { current: null, previous: null, difference: null }),
+  });
+}
+
+test('what is still needed is counted from the current week and month', (t) => {
+  const { card } = trendsTab(t, short(UI.localToday()));
+  assert.match(card('Weekly averages').textContent, /This week has 1 of 3 days with steps; needs 2 more\./);
+  assert.match(card('Monthly averages').textContent, /This month has 2 of 5 days with steps; needs 3 more\./);
+  const texts = statTexts(card('Monthly averages'));
+  assert.match(texts[0], /—needs 3 more days$/);
+  assert.match(texts[1], /—only 4 of 5 days$/);
+});
+
+test('closed periods are never said to need more', async (t) => {
+  // An earlier date picked, and latest data that stopped long ago.
+  for (const ctx of [{ date: '2026-02-10' }, { date: null }]) {
+    const { card } = trendsTab(t, short('2026-02-10'), ctx);
+    assert.match(card('Weekly averages').textContent, /The week of .* has only 1 of 3 days with steps\./);
+    assert.match(card('Monthly averages').textContent, /.*2026 has only 2 of 5 days with steps\./);
+    assert.match(statTexts(card('Monthly averages'))[0], /—only 2 of 5 days$/);
+    for (const title of ['Weekly averages', 'Monthly averages']) assert.doesNotMatch(card(title).textContent, /needs \d+ more/);
+  }
+});
+
+test('a short weekday chart says the count is one weekday’s', async (t) => {
+  const open = trendsTab(t);
+  await open.choose('recovery');
+  assert.match(open.card('By day of the week').textContent,
+    /No weekday has 4 values of recovery\. The most any one weekday has is 0, so it needs 4 more\./);
+  const past = trendsTab(t, longTerm(), { date: '2026-06-10' });
+  await past.choose('recovery');
+  assert.match(past.card('By day of the week').textContent, /any one weekday has is 0\./);
+  assert.doesNotMatch(past.card('By day of the week').textContent, /needs 4 more/);
+});
+
+test('a date before all data shows no data for that day, not empty cards', (t) => {
+  const zero = longTerm({
+    end: '2020-01-01',
+    weeks: [period('start', '2019-12-30')],
+    months: [period('month', '2019-12'), period('month', '2020-01')],
+    weekdays: [1, 2, 3, 4, 5, 6, 0].map((day) => weekdayRow(day)),
+  });
+  const { doc } = trendsTab(t, zero, { date: '2020-01-01' });
+  assert.equal(doc.body.querySelectorAll('section').length, 0);
+  assert.match(doc.body.querySelector('div.empty-state').textContent, /^○?No data for /);
 });
 
 test('Trends without data shows one big empty state', (t) => {
