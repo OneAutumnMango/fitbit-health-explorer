@@ -115,6 +115,23 @@ test('follows a changed time zone and a jumped clock', async (t) => {
   await advance('2026-06-27T12:05:00Z');
   assert.equal(runs.length, 2);
 });
+test('a clock set back does not put off the next runs', async (t) => {
+  const { schedule, state, runs, advance } = setup(t, { newest: '2026-06-24T11:00:00Z' });
+  schedule.start();
+  await advance('2026-06-26T12:00:00Z');
+  state.now = Date.parse('2026-06-20T01:00:00Z');
+  await advance('2026-06-20T04:00:00Z');
+  assert.deepEqual(runs.slice(2), ['2026-06-20T03:00']);
+});
+test('a clock set back does not put off a retry', async (t) => {
+  const { schedule, state, runs, advance } = setup(t, { fail: 1 });
+  schedule.start();
+  await advance('2026-06-24T12:00:30Z');
+  state.now = Date.parse('2026-06-20T12:00:00Z');
+  state.newest = null;
+  await advance('2026-06-20T12:05:00Z');
+  assert.equal(runs.length, 2);
+});
 test('stop ends it, also during a backup', async (t) => {
   const { schedule, state } = setup(t);
   schedule.start();

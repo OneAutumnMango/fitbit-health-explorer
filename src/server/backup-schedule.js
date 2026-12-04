@@ -48,8 +48,7 @@ function createBackupSchedule({
   let timer = null;
   let stopped = true;
   let catchUp = true;
-  let due = null; // the next nightly run, and the zone it was worked out in
-  let zone = null;
+  let due = null; // the next nightly run
   let retryAt = null;
   let failures = 0;
   let failedAt = null;
@@ -57,22 +56,17 @@ function createBackupSchedule({
   const latest = () => Math.max(-Infinity, ...backups.list()
     .map((b) => b.time).filter((t) => t <= now() + FUTURE_SLACK_MS));
 
-  function plan() {
-    zone = timeZone();
-    due = nextRun(now(), time, zone);
-  }
-
   async function tick() {
     try {
       let run = false;
       if (catchUp) {
         run = now() - latest() > DAY_MS;
         catchUp = false;
-        plan();
-      } else if (now() >= due) {
-        run = true;
-        plan();
-      } else if (timeZone() !== zone) plan();
+      } else run = due !== null && now() >= due;
+      // Worked out afresh each time, so that a clock set back or a changed zone
+      // cannot leave it far off.
+      due = nextRun(now(), time, timeZone());
+      if (retryAt !== null && retryAt - now() > MAX_RETRY_MS) retryAt = now();
       // A backup made meanwhile, from the page, makes a retry unnecessary.
       // (names carry whole seconds)
       if (retryAt !== null && now() >= retryAt) {
