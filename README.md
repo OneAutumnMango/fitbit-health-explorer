@@ -54,15 +54,25 @@ Google requires a security review for an app with more than 100 users.
 
 ### 2. Start the container
 
+You only need two files, in a folder of their own. The image is pulled for you.
+
 ```bash
-git clone https://github.com/OneAutumnMango/fitbit-health-explorer.git
-cd fitbit-health-explorer
-cp .env.example .env      # then fill in GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
-mkdir -p data             # create it yourself, or the container cannot write to it
-docker compose up -d --build
+mkdir fitbit-health-explorer && cd fitbit-health-explorer
+base=https://raw.githubusercontent.com/OneAutumnMango/fitbit-health-explorer/main
+curl -fLO $base/docker-compose.yml
+curl -fL -o .env $base/.env.example
 ```
 
-The container runs as user 1000. If your user differs (`id -u`), set `UID` and `GID` in `.env`.
+Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, then:
+
+```bash
+mkdir data                # create it yourself, or the container cannot write to it
+docker compose pull
+docker compose up -d
+```
+
+The image is built for amd64 and arm64. The container runs as user 1000; if your user
+differs (`id -u`), set `UID` and `GID` in `.env`.
 
 ### 3. Connect
 
@@ -82,17 +92,7 @@ The first sync fetches 90 days of daily data. Older history follows in the backg
 | See logs | `docker compose logs -f health` |
 | Stop | `docker compose down` |
 | Apply `.env` changes | `docker compose up -d` |
-| Update | `git pull && docker compose up -d --build` |
-
-### Using the published image
-
-Version tags publish an amd64 and arm64 image to
-`ghcr.io/oneautumnmango/fitbit-health-explorer`. Once a version has been released, you can
-replace `build: .` in `docker-compose.yml` with:
-
-```yaml
-    image: ghcr.io/oneautumnmango/fitbit-health-explorer:latest
-```
+| Update | `docker compose pull && docker compose up -d` |
 
 ## Configuration
 
@@ -211,7 +211,7 @@ docker compose up -d health
   restored database, which they could corrupt.
 - If your `BACKUP_DIR` is elsewhere, copy the file into `data/backups/` first.
 - **On a new machine:** set up `.env`, put the backup in `data/backups/`, and end with
-  `docker compose up -d --build health`. `docker compose stop` does nothing there. Then
+  `docker compose up -d health`. `docker compose stop` does nothing there. Then
   connect to Google again.
 
 ## Security
@@ -251,7 +251,17 @@ DATA_DIR=./dev-data PORT=8081 node --env-file=.env src/server/server.js
 Use a separate data folder, as above, so that two servers never share a database. Google
 sign-in on another port needs a matching `OAUTH_REDIRECT_URI`.
 
-In Compose, source changes need `docker compose up -d --build`.
+### Build the image from source
+
+In a clone of the repository:
+
+```bash
+cp .env.example .env      # fill in the Google client
+mkdir -p data
+docker compose up -d --build
+```
+
+Run the last command again after changing the source.
 
 ### Layout
 

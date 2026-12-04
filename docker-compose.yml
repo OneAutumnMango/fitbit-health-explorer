@@ -2,6 +2,8 @@
 # except the Google client (or put credentials.json in the data folder).
 services:
   health:
+    # Pulled from the registry. "docker compose up --build" builds from source instead.
+    image: ghcr.io/oneautumnmango/fitbit-health-explorer:latest
     build: .
     user: "${UID:-1000}:${GID:-1000}"
     ports:
