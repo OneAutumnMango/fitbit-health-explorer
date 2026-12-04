@@ -221,11 +221,11 @@ Rules: trend metrics are `steps, asleepMin, restingHr, hrv, azm, load, weight`; 
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Failing tests**: `/tabs/trends.js` is served; the tab has a measure select and three cards, `Weekly averages`, `Monthly averages` (with this month against last), `By day of the week`; weekday values for `bedtime`/`wake` print as clock times and sleep as durations; work days are marked with the text `work day`; the weekday card says `Nights count on the day you wake up.`; a weekday under 4 shows `2 of 4`; no data → one big empty state.
-- [ ] **Step 2:** `NT tests/public tests/server/server.test.js` → FAIL.
-- [ ] **Step 3: Implement.** `barChart` for weeks and months; weekday card as a `UI.table` of all metrics (rows weekdays), plus a `barChart` for the selected measure except bedtime and wake. Gaps are null, never zero. Info: label `app estimate`; references spec [G] n 29, [H] n 30. `e2e` `EXPECTED.trends: { figures: 3, drawn: [] }`.
-- [ ] **Step 4:** `NT` and `npm run test:e2e` → PASS; browser check in both themes and at phone width.
-- [ ] **Step 5:** `git commit -m "feat: add the Trends tab"`
+- [x] **Step 1: Failing tests**: `/tabs/trends.js` is served; the tab has a measure select and three cards, `Weekly averages`, `Monthly averages` (with this month against last), `By day of the week`; weekday values for `bedtime`/`wake` print as clock times and sleep as durations; work days are marked with the text `work day`; the weekday card says `Nights count on the day you wake up.`; a weekday under 4 shows `2 of 4`; no data → one big empty state.
+- [x] **Step 2:** `NT tests/public tests/server/server.test.js` → FAIL.
+- [x] **Step 3: Implement.** `barChart` for weeks and months; weekday card as a `UI.table` of all metrics (rows weekdays), plus a `barChart` for the selected measure except bedtime and wake. Gaps are null, never zero. Info: label `app estimate`; references spec [G] n 29, [H] n 30. `e2e` `EXPECTED.trends: { figures: 3, drawn: [] }`.
+- [x] **Step 4:** `NT` and `npm run test:e2e` → PASS; browser check in both themes and at phone width.
+- [x] **Step 5:** `git commit -m "feat: add the Trends tab"`
 
 ### Task 12: Documentation and final check
 
