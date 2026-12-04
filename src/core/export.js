@@ -19,6 +19,7 @@ const SAMPLES = {
   'heart-rate': ['hr', ['minute', 'avg', 'min', 'max', 'n']],
   steps: ['steps', ['minute', 'steps']],
   spo2: ['spo2', ['ts', 'value']],
+  'hrv-samples': ['hrvSample', ['ts', 'rmssd', 'sdnn']],
 };
 
 // Other records: all rows of the local dates [from, to] and the columns. Without
@@ -64,7 +65,7 @@ const RECORDS = {
   },
 };
 
-const DATASETS = ['daily', 'scores', 'sleep', 'workouts', 'heart-rate', 'steps', 'spo2', 'body', 'ecg', 'irn'];
+const DATASETS = ['daily', 'scores', 'sleep', 'workouts', 'heart-rate', 'steps', 'spo2', 'hrv-samples', 'body', 'ecg', 'irn'];
 
 function* samplePages(store, kind, { from, to, timeZone }) {
   const range = {
@@ -76,7 +77,7 @@ function* samplePages(store, kind, { from, to, timeZone }) {
     const page = store.getSamplePage(kind, { ...range, after, limit: PAGE });
     if (page.length) yield page;
     if (page.length < PAGE) return;
-    after = page.at(-1)[kind === 'spo2' ? 'ts' : 'minute'];
+    after = page.at(-1).ts ?? page.at(-1).minute;
   }
 }
 

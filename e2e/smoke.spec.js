@@ -10,10 +10,10 @@ const QUIET_MS = 500;
 // bar charts, `drawn` the other graphics.
 const EXPECTED = {
   home: { figures: 1, drawn: ['.ring-value', '.spark .bar:not(.gap)'] },
-  sleep: { figures: 4, drawn: ['rect.sleep-graph-band', 'rect.reg-asleep'] },
+  sleep: { figures: 5, drawn: ['rect.sleep-graph-band', 'rect.reg-asleep'] },
   rhythm: { figures: 0, drawn: ['path.wave-line'] },
-  recovery: { figures: 9, drawn: ['.ring-value', 'rect.contrib-up, rect.contrib-down'] },
-  training: { figures: 4, drawn: [] },
+  recovery: { figures: 10, drawn: ['.ring-value', 'rect.contrib-up, rect.contrib-down'] },
+  training: { figures: 5, drawn: [] },
   activity: { figures: 6, drawn: ['rect.heat-steps'] },
   day: { figures: 3, drawn: ['rect.worn'] },
   body: { figures: 3, drawn: [] },

@@ -166,6 +166,7 @@ function sleepView(store, { days, timeZone, date = null }) {
   const sessions = end ? store.getSleepSessions(start, end) : [];
   const nights = nightsOf(sessions);
   const night = nights.filter((n) => n.start).at(-1);
+  const metrics = end ? store.getMetricsRange(start, end) : [];
   return {
     // The stages by time of that night, as reported ([] if none were).
     timeline: sessions.find((s) => night && !s.nap && s.start === night.start)?.stageTimeline ?? [],
@@ -173,9 +174,12 @@ function sleepView(store, { days, timeZone, date = null }) {
     averages: sleepAverages(nights),
     regularity: regularity(store, { days, timeZone, date }),
     spo2Night: night ? store.getSpo2(night.start, night.end) : [],
-    skinTemp: (end ? store.getMetricsRange(start, end) : [])
+    skinTemp: metrics
       .filter((r) => r.skinTempC != null)
       .map((r) => ({ date: r.date, value: r.skinTempC, baseline: r.skinTempBaselineC ?? null })),
+    respSleep: metrics.filter((r) => r.respSleep).map(({ date, respSleep: { full, deep, light, rem } }) => (
+      { date, full, deep, light, rem })),
+    hrvNight: night ? store.getHrvSamples(night.start, night.end) : [],
   };
 }
 
@@ -298,6 +302,8 @@ function trainingView(store, { days, timeZone, date }) {
       vo2: s.vo2 ?? null,
       fitnessAge: s.fitnessAge ?? null,
       vo2Device: m.vo2MaxDevice ?? null,
+      zoneMin: m.zoneMin ?? null,
+      hrZones: m.hrZones ?? null,
     };
   }).filter((row) => row.date >= start);
 }

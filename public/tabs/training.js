@@ -7,6 +7,12 @@
     { key: 'cardio', name: 'Cardio', cls: 'c-cardio', pattern: 'diagonal' },
     { key: 'peak', name: 'Peak', cls: 'c-peak', pattern: 'dots' },
   ];
+  const GOOGLE_ZONES = [
+    { key: 'light', name: 'Light', cls: 'c-good' },
+    { key: 'moderate', name: 'Moderate', cls: 'c-fat', pattern: 'lines' },
+    { key: 'vigorous', name: 'Vigorous', cls: 'c-cardio', pattern: 'diagonal' },
+    { key: 'peak', name: 'Peak', cls: 'c-peak', pattern: 'dots' },
+  ];
   let offset = 0; // the workout page, kept across redraws
   let shownDate = null; // the date that page belongs to
   const pageRequest = UI.latestOnly();
@@ -34,6 +40,36 @@
     card.append(UI.barChart({
       title: 'Time in zones', unit: 'minutes', x: rows.map((r) => r.date),
       series: ZONES.map((z) => ({ name: z.name, cls: z.cls, pattern: z.pattern, values: rows.map((r) => r.zones[z.key]) })),
+    }));
+    return card;
+  }
+
+  // A zone's limits; either one may be missing.
+  function bpmText(zone) {
+    const { min = null, max = null } = zone || {};
+    if (min != null && max != null) return `${min}–${max}`;
+    if (min != null) return `from ${min}`;
+    return max != null ? `up to ${max}` : '—';
+  }
+
+  function googleZoneCard(rows) {
+    const title = 'Time in Google’s heart rate zones';
+    const latest = rows.filter((r) => r.hrZones).at(-1);
+    if (!latest && !rows.some((r) => r.zoneMin)) {
+      return UI.emptyCard(title, 'Needs one day of heart rate zone data in this range.', { wide: true });
+    }
+    const card = UI.card(title, { wide: true });
+    if (latest) {
+      card.append(
+        h('p', { class: 'sub', text: `Zone limits on ${UI.fmtDate(latest.date)}` }),
+        UI.stats(GOOGLE_ZONES.map((z) => UI.stat(z.name, bpmText(latest.hrZones[z.key]), 'bpm'))),
+      );
+    }
+    card.append(UI.barChart({
+      title: 'Time in Google’s zones', unit: 'minutes', x: rows.map((r) => r.date),
+      series: GOOGLE_ZONES.map((z) => ({
+        name: z.name, cls: z.cls, pattern: z.pattern, values: rows.map((r) => r.zoneMin?.[z.key] ?? null),
+      })),
     }));
     return card;
   }
@@ -166,7 +202,7 @@
         return;
       }
       root.append(h('div', { class: 'grid charts' }, [
-        ...loadCards(rows, ctx), zoneCard(rows), workoutCard(workouts, at, ctx), fitnessCard(insights?.scores, rows, ctx),
+        ...loadCards(rows, ctx), zoneCard(rows), googleZoneCard(rows), workoutCard(workouts, at, ctx), fitnessCard(insights?.scores, rows, ctx),
       ]));
     },
   });

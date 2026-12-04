@@ -25,7 +25,7 @@ test('every view is empty, not broken, with no data', (t) => {
     timeline: [],
     nights: [],
     averages: { nights: 0, durationMin: null, asleepMin: null, efficiency: null, stages: {} },
-    regularity: { days: [], sri: null }, spo2Night: [], skinTemp: [],
+    regularity: { days: [], sri: null }, spo2Night: [], skinTemp: [], respSleep: [], hrvNight: [],
   });
   assert.deepEqual(q.heatmapView(store, { days: 30, timeZone: 'UTC' }), { days: [] });
   assert.deepEqual(q.bodyView(store, { days: 30, timeZone: 'UTC' }), { weight: [], height: null, bmi: [], bodyFat: [] });
@@ -166,6 +166,7 @@ test('training: calendar days, EWMA over the whole history, zones', (t) => {
   assert.deepEqual(rows[0], {
     date: '2026-06-01', load: 8, trimp: 40, load7: 8, load28: 8,
     zones: { fat: null, cardio: null, peak: null }, vo2: 45, fitnessAge: 30, vo2Device: null,
+    zoneMin: null, hrZones: null,
   });
   assert.equal(rows[1].load7, null);
   assert.equal(rows[2].load7, 10);
@@ -289,4 +290,41 @@ test('workouts: the day ends at local midnight, across DST and fractions', (t) =
   const view = q.workoutsView(store, { limit: 50, offset: 0, timeZone: 'Europe/Dublin', date: '2026-03-29' });
   assert.deepEqual([view.total, view.workouts.map((w) => w.id)], [1, ['a']]);
   assert.equal(q.workoutsView(store, { limit: 50, offset: 0 }).total, 4);
+});
+
+const rates = (full) => ({ full, deep: full - 1, light: full, rem: null });
+
+test('sleep: breathing rate by stage and the HRV samples of the latest main sleep', (t) => {
+  const store = open(t);
+  store.upsertSleepSessions([
+    session('2026-06-01T00:00:00Z', '2026-06-01T08:00:00Z'),
+    session('2026-06-02T00:00:00Z', '2026-06-02T08:00:00Z'),
+    session('2026-06-02T14:00:00Z', '2026-06-02T15:00:00Z', { nap: true, main: false }),
+  ], 'UTC');
+  store.upsertDailyMetric('2026-06-01', { respSleep: rates(14) });
+  store.upsertDailyMetric('2026-06-02', { respSleep: rates(15) });
+  store.upsertDailyMetric('2026-06-03', { steps: 1 });
+  store.upsertHrvSamples([
+    { ts: '2026-06-01T03:00:00Z', rmssd: 40, sdnn: 50 }, { ts: '2026-06-02T03:00:00Z', rmssd: 45, sdnn: null },
+    { ts: '2026-06-02T08:00:00Z', rmssd: 99 }, { ts: '2026-06-02T14:30:00Z', rmssd: 98 },
+  ]);
+  const view = q.sleepView(store, { days: 30, timeZone: 'UTC' });
+  assert.deepEqual(view.respSleep, [{ date: '2026-06-01', ...rates(14) }, { date: '2026-06-02', ...rates(15) }]);
+  assert.deepEqual(view.hrvNight, [{ ts: '2026-06-02T03:00:00Z', rmssd: 45, sdnn: null }]);
+  const past = q.sleepView(store, { days: 30, timeZone: 'UTC', date: '2026-06-01' });
+  assert.deepEqual(past.respSleep.map((r) => r.date), ['2026-06-01']);
+  assert.deepEqual(past.hrvNight, [{ ts: '2026-06-01T03:00:00Z', rmssd: 40, sdnn: 50 }]);
+});
+
+test('training rows carry the zone minutes and bounds, up to the chosen date', (t) => {
+  const store = open(t);
+  const zoneMin = { light: 30, moderate: 5, vigorous: null, peak: 0 };
+  const hrZones = { light: { min: 90, max: 110 }, peak: { min: 160, max: null } };
+  store.upsertDailyMetric('2026-06-01', { zoneMin, hrZones });
+  store.upsertDailyMetric('2026-06-02', { steps: 1 });
+  const rows = q.trainingView(store, { days: 30, timeZone: 'UTC' });
+  assert.deepEqual(rows.map((r) => [r.zoneMin, r.hrZones]), [[zoneMin, hrZones], [null, null]]);
+  store.upsertDailyMetric('2026-06-03', { zoneMin });
+  assert.deepEqual(q.trainingView(store, { days: 30, timeZone: 'UTC', date: '2026-06-02' }).map((r) => r.date),
+    ['2026-06-01', '2026-06-02']);
 });

@@ -205,6 +205,26 @@
     return card;
   }
 
+  const BREATHS = [
+    { key: 'full', name: 'Whole night', cls: 'c-text', dash: true },
+    { key: 'deep', name: 'Deep', cls: 'c-deep' },
+    { key: 'light', name: 'Light', cls: 'c-light' },
+    { key: 'rem', name: 'REM', cls: 'c-rem' },
+  ];
+
+  function breathingCard(rows) {
+    const title = 'Breathing rate by sleep stage';
+    if (!rows.length) return UI.emptyCard(title, 'Measured during sleep. Needs one night with the tracker on in this range.');
+    const card = UI.card(title);
+    const dates = UI.calendarSeries(rows, () => 0).map((p) => p.date);
+    const byDate = new Map(rows.map((r) => [r.date, r]));
+    card.append(UI.lineChart({
+      title: 'Breathing rate', unit: 'breaths/min', x: dates,
+      series: BREATHS.map(({ key, ...s }) => ({ ...s, values: dates.map((d) => byDate.get(d)?.[key] ?? null) })),
+    }));
+    return card;
+  }
+
   function skinCard(rows) {
     if (!rows.length) return UI.emptyCard('Skin temperature', 'No nightly skin temperature in this range.');
     const card = UI.card('Skin temperature');
@@ -223,9 +243,9 @@
   UI.registerTab('sleep', {
     load: (api, { days, date }) => UI.ok(api.getSleep({ days, date })),
     render(root, sleep, ctx) {
-      const { nights, averages, regularity, spo2Night, skinTemp, timeline: stageTimeline } = sleep;
+      const { nights, averages, regularity, spo2Night, skinTemp, respSleep, timeline: stageTimeline } = sleep;
       const main = nights.filter((n) => n.start);
-      if (!nights.length && !skinTemp.length && !regularity.days.length) {
+      if (!nights.length && !skinTemp.length && !respSleep?.length && !regularity.days.length) {
         root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No sleep recorded in this range',
           'Wear your tracker overnight. Your sleep timeline, stages, efficiency, regularity, overnight SpO₂ and skin temperature will then appear here.',
           { big: true, icon: '☾' }));
@@ -244,6 +264,7 @@
           averagesCard(averages),
           spo2Card(spo2Night),
           skinCard(skinTemp),
+          breathingCard(respSleep || []),
           regularityCard(regularity, ctx),
           napCard,
         ]),

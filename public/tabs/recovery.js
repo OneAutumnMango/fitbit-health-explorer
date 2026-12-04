@@ -28,6 +28,19 @@
     return card;
   }
 
+  function overnightHrv(samples) {
+    const title = 'Overnight HRV';
+    const known = samples.filter((s) => s.rmssd != null);
+    if (!known.length) return UI.emptyCard(title, 'Needs one night with HRV readings: none during the latest night.');
+    const card = UI.card(title);
+    card.append(UI.lineChart({
+      title: 'HRV (RMSSD) during the latest night', unit: 'ms', time: true, maxGap: 15 * 60000,
+      x: known.map((s) => Date.parse(s.ts)),
+      series: [{ name: 'RMSSD', values: known.map((s) => s.rmssd), cls: 'c-accent' }],
+    }));
+    return card;
+  }
+
   // Each signal's distance from your own baseline; right of the middle is better.
   function breakdown(today, ctx) {
     const title = 'Recovery breakdown';
@@ -97,12 +110,13 @@
 
   UI.registerTab('recovery', {
     async load(api, { days, date }) {
-      const [insights, trends] = await Promise.all([
+      const [insights, trends, sleep] = await Promise.all([
         UI.ok(api.getCachedInsights({ days, date })), UI.ok(api.getTrends({ days, date })),
+        UI.ok(api.getSleep({ days, date })),
       ]);
-      return { insights, records: trends.metrics };
+      return { insights, records: trends.metrics, hrvNight: sleep.hrvNight || [] };
     },
-    render(root, { insights: data, records }, ctx) {
+    render(root, { insights: data, records, hrvNight }, ctx) {
       if (!data?.dashboard) {
         root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No recovery data yet',
           'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
@@ -119,6 +133,7 @@
       root.append(h('div', { class: 'grid charts' }, [
         h('div', { class: 'wide grid gauges' }, [UI.hrvCard(scores.today?.detail?.hrvStatus, { openInfo: ctx.openInfo })]),
         hrvTrend(recovery.hrv.series, scores.series, ctx),
+        overnightHrv(hrvNight),
         breakdown(scores.today, ctx),
         scoreCard,
         metricChart('Resting heart rate', recovery.restingHeartRate.series, 'bpm', 'c-hr', 'No resting heart rate in this range.',

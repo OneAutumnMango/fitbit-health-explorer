@@ -110,11 +110,12 @@ function plannedWorkouts(rand, days, now, sessions) {
   });
 }
 
-// Heart rate and steps by minute, SpO2 during sleep and the day's totals.
+// Heart rate and steps by minute, SpO2 and HRV during sleep and the day's totals.
 function samples(rand, days, now, sessions, workouts, restingHr) {
   const hr = [];
   const steps = [];
   const spo2 = [];
+  const hrv = [];
   const asleep = new Map(); // minute -> stage
   for (const session of sessions) {
     for (const stage of session.stageTimeline) {
@@ -143,6 +144,9 @@ function samples(rand, days, now, sessions, workouts, restingHr) {
         bpm = restingHr[i] + (stage === 'AWAKE' ? 8 : stage === 'REM' ? 2 : stage === 'DEEP' ? -5 : -2) + rand() * 4;
         if (at % (5 * MINUTE) === 0) {
           spo2.push({ ts: secondKey(at), value: round1(94.5 + rand() * 4) });
+          // No draw from `rand`, so that the other data stays as it was.
+          const rmssd = round1(46 + swing(i) * 5 + (stage === 'DEEP' ? 8 : stage === 'REM' ? -6 : 0) + Math.sin(at / (17 * MINUTE)) * 6);
+          hrv.push({ ts: secondKey(at), rmssd, sdnn: round1(rmssd * 1.3) });
         }
       } else if (workout) {
         const warm = Math.min(1, (at - workout.from) / (8 * MINUTE) + 0.4);
@@ -178,8 +182,16 @@ function samples(rand, days, now, sessions, workouts, restingHr) {
     }
     return day;
   });
-  return { hr, steps, spo2, totals };
+  return { hr, steps, spo2, hrv, totals };
 }
+
+// Heart rate zone limits of the demo profile, in bpm.
+const HR_ZONES = {
+  light: { min: 93, max: 111 }, moderate: { min: 112, max: 130 },
+  vigorous: { min: 131, max: 157 }, peak: { min: 158, max: 220 },
+};
+const zoneMinutes = (bpm) => Object.fromEntries(Object.entries(HR_ZONES).map(([name, { min, max }]) => (
+  [name, bpm.filter((v) => Math.round(v) >= min && Math.round(v) <= max).length])));
 
 // The daily values that do not come from sleep sessions.
 function dailyRecords(rand, days, totals, restingHr) {
@@ -203,11 +215,15 @@ function dailyRecords(rand, days, totals, restingHr) {
       skinTempBaselineC: 33.6,
       vo2MaxDevice: round1(43 + i / 60 + rand() * 0.6),
       ...day,
+      hrZones: HR_ZONES,
+      zoneMin: zoneMinutes(bpm),
       distanceM: Math.round(day.distanceM),
       activeEnergyKcal: Math.round(day.activeEnergyKcal),
       totalKcal: Math.round(day.activeEnergyKcal + (1650 * minutes) / 1440),
       azmTotal: day.azmFat + 2 * day.azmCardio + 2 * day.azmPeak,
     };
+    const breaths = record.respiratoryRate;
+    record.respSleep = { full: breaths, deep: round1(breaths - 0.6), light: round1(breaths + 0.2), rem: round1(breaths + 0.9) };
     if (bpm.length) {
       Object.assign(record, {
         hrAvg: Math.round(sum(bpm) / bpm.length),
@@ -277,7 +293,7 @@ function seedDemo(store, { now = new Date(), timeZone = 'UTC' } = {}) {
   const restingHr = days.map((_, i) => 58 - i / 45 - swing(i) * 2 + (rand() - 0.5) * 3);
   const sessions = sleepSessions(rand, days, at);
   const workouts = plannedWorkouts(rand, days, at, sessions);
-  const { hr, steps, spo2, totals } = samples(rand, days, at, sessions, workouts, restingHr);
+  const { hr, steps, spo2, hrv, totals } = samples(rand, days, at, sessions, workouts, restingHr);
   const rows = workouts.map(workoutRow);
   // Weighed every third morning, counting back from today.
   const weighed = days.map((day, i) => ({ ...day, i })).filter(({ i }) => (DAYS - 1 - i) % 3 === 0);
@@ -305,6 +321,7 @@ function seedDemo(store, { now = new Date(), timeZone = 'UTC' } = {}) {
     store.upsertHrMinutes(hr);
     store.upsertStepMinutes(steps);
     store.upsertSpo2(spo2);
+    store.upsertHrvSamples(hrv);
     store.upsertWorkouts(rows);
     store.upsertBody(body);
     store.upsertEcg(recordings(rand, days, at));

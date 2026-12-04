@@ -99,7 +99,7 @@ function recorder() {
 const LOADS = {
   home: ['getCachedInsights', 'getSleep', 'getTrends', 'getWorkouts'],
   sleep: ['getSleep'],
-  recovery: ['getCachedInsights', 'getTrends'],
+  recovery: ['getCachedInsights', 'getSleep', 'getTrends'],
   training: ['getCachedInsights', 'getTraining', 'getWorkouts'],
   activity: ['getHeatmap', 'getTrends'],
   body: ['getBody'],
@@ -441,7 +441,7 @@ test('each of the two sleep times shows only when it is known', (t) => {
 
 const NEW_RECOVERY = ['Deep-sleep HRV', 'Non-REM heart rate', 'HRV entropy', 'SpO₂ range'];
 
-async function renderRecovery(t, metrics) {
+async function renderRecovery(t, metrics, sleep = { hrvNight: [] }) {
   const doc = install(t);
   load('tabs/recovery.js');
   const tab = UI.getTab('recovery');
@@ -453,6 +453,7 @@ async function renderRecovery(t, metrics) {
       scores: { today: null, series: [] },
     }); },
     getTrends: async (q) => { asked.push(['trends', q.days]); return ok({ metrics }); },
+    getSleep: async (q) => { asked.push(['sleep', q.days]); return ok(sleep); },
   };
   tab.render(doc.body, await tab.load(api, { days: '30' }), { openInfo() {} });
   return { doc, asked };
@@ -466,7 +467,7 @@ test('recovery shows the HRV detail and SpO2 range from the trends of the same r
     { date: '2026-06-01', hrvDeepRmssd: 40, nonRemHr: 55, hrvEntropy: 2.5, spo2: 96, spo2Low: 93, spo2High: 98 },
     { date: '2026-06-02', hrvDeepRmssd: 48, nonRemHr: 52, hrvEntropy: 3.1, spo2: 97, spo2Low: 94, spo2High: 99 },
   ]);
-  assert.deepEqual(asked.sort(), [['insights', '30'], ['trends', '30']]);
+  assert.deepEqual(asked.sort(), [['insights', '30'], ['sleep', '30'], ['trends', '30']]);
   // Trends are oldest first; "Latest" is the newest one.
   assert.equal(subOf(cardOf(doc, 'Deep-sleep HRV')), `Latest 48 ms on ${day('2026-06-02')}`);
   assert.equal(subOf(cardOf(doc, 'Non-REM heart rate')), `Latest 52 bpm on ${day('2026-06-02')}`);
@@ -658,4 +659,71 @@ test('info shows one card at a time, chosen by its sub-tab', (t) => {
 
   info.reveal('nothing');
   assert.deepEqual(shown(), ['references']);
+});
+
+const BREATHING = 'Breathing rate by sleep stage';
+const OVERNIGHT_HRV = 'Overnight HRV';
+const GOOGLE_ZONES = 'Time in Google’s heart rate zones';
+
+function renderSleep(t, fields) {
+  const doc = install(t);
+  load('tabs/sleep.js');
+  UI.getTab('sleep').render(doc.body, {
+    nights: [], averages: { nights: 0 }, regularity: { days: [] }, spo2Night: [], timeline: [],
+    skinTemp: [{ date: '2026-06-01', value: 33 }], respSleep: [], ...fields,
+  }, { openInfo() {} });
+  return cardOf(doc, BREATHING);
+}
+
+test('sleep charts the breathing rate of each stage', (t) => {
+  const card = renderSleep(t, { respSleep: [{ date: '2026-06-01', full: 14, deep: 13, light: 14.5, rem: null }] });
+  assert.deepEqual(valueRows(card), [['14', '13', '14.5', '—']]);
+  assert.match(renderSleep(t, {}).textContent, /No data yet.*one night/);
+});
+
+test('breathing rate alone is enough to show the sleep tab', (t) => {
+  const card = renderSleep(t, { skinTemp: [], respSleep: [{ date: '2026-06-01', full: 14 }] });
+  assert.ok(card);
+});
+
+test('recovery charts the HRV of the latest night', async (t) => {
+  const { doc } = await renderRecovery(t, [], { hrvNight: [
+    { ts: '2026-06-02T03:00:00Z', rmssd: 41, sdnn: 50 }, { ts: '2026-06-02T03:05:00Z', rmssd: null, sdnn: 55 },
+  ] });
+  assert.deepEqual(valueRows(cardOf(doc, OVERNIGHT_HRV)), [['41']]);
+  const empty = await renderRecovery(t, []);
+  assert.match(cardOf(empty.doc, OVERNIGHT_HRV).textContent, /No data yet.*one night/);
+});
+
+function renderZones(t, rows) {
+  const doc = install(t);
+  load('tabs/training.js');
+  UI.getTab('training').render(doc.body, {
+    rows: rows.map((row, i) => ({ date: `2026-06-0${i + 1}`, zones: {}, zoneMin: null, hrZones: null, ...row })),
+    workouts: { total: 0, workouts: [] }, insights: {}, at: 0,
+  }, { api: {}, openSettings() {} });
+  return doc;
+}
+
+test('training charts Google’s zone minutes and gives the latest bounds as text', (t) => {
+  const doc = renderZones(t, [
+    { zoneMin: { light: 30, moderate: 5, vigorous: null, peak: 0 }, hrZones: { light: { min: 1, max: 2 } } },
+    { hrZones: {
+      light: { min: 90, max: 110 }, moderate: { min: null, max: 130 }, vigorous: { min: 131, max: null },
+      peak: { min: null, max: null },
+    } },
+    {},
+  ]);
+  const card = cardOf(doc, GOOGLE_ZONES);
+  assert.deepEqual(statTexts(card), [
+    'Light90–110 bpm', 'Moderateup to 130 bpm', 'Vigorousfrom 131 bpm', 'Peak—',
+  ]);
+  assert.match(card.textContent, new RegExp(`Zone limits on ${day('2026-06-02')}`));
+  assert.doesNotMatch(card.textContent, /null|undefined/);
+  assert.deepEqual(valueRows(card), [['30', '5', '—', '0']]);
+  assert.ok(cardOf(doc, 'Heart rate zones'));
+});
+
+test('training without Google zones says what it needs', (t) => {
+  assert.match(cardOf(renderZones(t, [{}]), GOOGLE_ZONES).textContent, /No data yet.*one day/);
 });

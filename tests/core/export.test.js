@@ -35,7 +35,7 @@ test('CSV fields are quoted and formulas are neutralised', () => {
 
 test('every dataset exports from an empty store', async (t) => {
   const store = open(t);
-  assert.deepEqual(DATASETS, ['daily', 'scores', 'sleep', 'workouts', 'heart-rate', 'steps', 'spo2', 'body', 'ecg', 'irn']);
+  assert.deepEqual(DATASETS, ['daily', 'scores', 'sleep', 'workouts', 'heart-rate', 'steps', 'spo2', 'hrv-samples', 'body', 'ecg', 'irn']);
   for (const dataset of DATASETS) {
     assert.deepEqual(JSON.parse((await collect(store, { dataset, format: 'json' })).join('')), [], dataset);
     assert.match((await collect(store, { dataset, format: 'csv' })).join(''), /^[\w,]+\r\n$/, dataset);
@@ -119,4 +119,16 @@ test('sleep CSV has the minutes to fall asleep and after waking', async (t) => {
   assert.ok(header.includes('toSleepMin,afterWakeMin'));
   const at = header.split(',').indexOf('toSleepMin');
   assert.deepEqual(rows.map((row) => row.split(',').slice(at, at + 2)), [['12', '0'], ['', '']]);
+});
+
+test('HRV samples export with their columns, in pages', async (t) => {
+  const store = open(t);
+  const rows = Array.from({ length: 5001 }, (_, i) => ({
+    ts: `${new Date(Date.UTC(2026, 5, 1) + i * 1000).toISOString().slice(0, 19)}Z`, rmssd: i, sdnn: null,
+  }));
+  store.upsertHrvSamples(rows);
+  const [header, ...lines] = (await collect(store, { dataset: 'hrv-samples', format: 'csv' })).join('').trimEnd().split('\r\n');
+  assert.equal(header, 'ts,rmssd,sdnn');
+  assert.equal(lines.length, 5001);
+  assert.equal(lines.at(-1), '2026-06-01T01:23:20Z,5000,');
 });

@@ -29,13 +29,13 @@ function seeded(t, now = NOW, timeZone = 'Europe/London') {
   return store;
 }
 
-test('seedDemo fills every table but irn and intraday_hrv with 90 days ending today', (t) => {
+test('seedDemo fills every table but irn with 90 days ending today', (t) => {
   const started = performance.now();
   const store = seeded(t);
   assert.ok(performance.now() - started < 15000, 'seeding takes too long');
   for (const table of TABLES) {
     const n = store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
-    if (table === 'irn' || table === 'intraday_hrv') assert.equal(n, 0, table);
+    if (table === 'irn') assert.equal(n, 0, table);
     else assert.ok(n > 0, table);
   }
   const daily = store.getAllMetrics();
@@ -46,7 +46,7 @@ test('seedDemo fills every table but irn and intraday_hrv with 90 days ending to
     'hrMax', 'azmTotal', 'azmFat', 'azmCardio', 'azmPeak', 'sleepAsleepMin', 'sleepDurationMin', 'sleepToSleepMin',
     'sleepAfterWakeMin', 'sleepStageTimeline', 'hrvDeepRmssd', 'hrvEntropy', 'nonRemHr', 'spo2Low', 'spo2High',
     'skinTempC', 'skinTempBaselineC', 'distanceM', 'totalKcal', 'sedentaryMin', 'activeMinutes', 'vo2MaxDevice',
-    'bodyFatPct']) {
+    'bodyFatPct', 'respSleep', 'hrZones', 'zoneMin']) {
     assert.ok(daily.filter((r) => r[field] != null).length >= 20, field);
     assert.ok(daily.slice(-3).some((r) => r[field] != null), `recent ${field}`);
   }
@@ -68,7 +68,8 @@ test('seeded data has nothing in the future and no atrial fibrillation', (t) => 
     const all = store.exportAll();
     const times = [
       ...all.intradayHr.map((r) => r.minute), ...all.intradaySteps.map((r) => r.minute),
-      ...all.intradaySpo2.map((r) => r.ts), ...all.sleepSessions.map((s) => s.end),
+      ...all.intradaySpo2.map((r) => r.ts), ...all.intradayHrv.map((r) => r.ts),
+      ...all.sleepSessions.map((s) => s.end),
       ...all.workouts.map((w) => Date.parse(w.start) + w.durationMin * 60000),
       ...all.body.map((r) => r.ts), ...all.ecg.map((e) => e.start),
     ];
