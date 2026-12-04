@@ -1,0 +1,102 @@
+# How it works
+
+## Sync
+
+- The server syncs at startup and then hourly (`SYNC_INTERVAL_MINUTES`). **Refresh now** syncs immediately.
+- Opening the page only reads the local database.
+- The first sync fetches 90 days of daily data. Later ones fetch the last 3 days, or
+  everything since the last complete sync if that is longer ago, up to 90 days. Days
+  older than that, after a longer time offline, are fetched by the history fetch.
+- Heart rate, steps and SpO₂ samples start from yesterday (two days back in the daily
+  re-fetch); older samples come from the history fetch.
+- If part of a sync fails, the rest is saved and the same period is fetched again.
+- After a sync, older history is fetched in small steps, newest first, down to
+  `BACKFILL_START`. Years of history can take hours. A restart resumes where it
+  stopped, and an error pauses it until the next sync.
+- A data type that Google refuses during the history fetch is asked for again on a
+  later day, 30 days at a time over the whole refused range, and the header names it
+  until then.
+- Connecting a different Google account starts the history fetch over. Data already
+  stored from the other account is not removed.
+- A time zone change files stored sleep under its new dates and recalculates every
+  score. Scores are also recalculated after an update that changes them, and after
+  saving settings. This runs in batches; the page stays usable meanwhile.
+- Irregular rhythm notifications are all fetched at every sync.
+
+## Scores
+
+These are wellness estimates, not medical advice. A missing input gives no score.
+Each is labelled *published measure*, *adapted from research* or *app estimate*; the
+**Info** tab has the formulas, limits and numbered references.
+
+- **HRV status** (adapted from research) — the 7-day mean of ln(HRV), at least 4
+  readings, against the 60 days before those (at least 14): below, within or above the
+  mean ± 0.5 SD.
+- **Recovery, 1–99** (app estimate) — weighted z-scores against your previous 30 days:
+  ln(HRV) 0.5, resting HR 0.25, minutes asleep 0.15, respiratory rate 0.1.
+- **Sleep, 0–100** (app estimate) — duration against your need (0.5), efficiency with
+  full marks from 85% (0.25) and sleep regularity (0.25).
+- **Sleep Regularity Index** (published measure) — how alike asleep and awake times are
+  24 hours apart over 7 days, with at least 5 days of data. A day has data if most of
+  a night (not a nap) falls in its noon-to-noon window.
+- **Load, 0–21** (adapted from research) — training impulse (TRIMP) from
+  minute-by-minute heart rate. Needs your sex, a resting heart rate and a max heart
+  rate (your setting, or from your age). Shown with 7- and 28-day weighted averages.
+- **Fitness age** (adapted from research) — a rough estimate from age, sex, waist,
+  activity answers and resting heart rate, with a range, as is the VO₂peak estimate.
+- **Wear time** (app estimate) — a gap of more than 5 minutes without a heart rate
+  sample counts as not worn.
+
+Enter sex, waist, activity answers, max heart rate and sleep need in **Settings**.
+Saving recalculates your history. The **ⓘ** buttons give a short summary with the
+latest inputs and a link to the full entry on the Info tab.
+
+## Export
+
+**Export** downloads stored data as CSV or JSON, optionally between two dates:
+daily metrics, scores, sleep sessions, workouts, heart rate by minute, steps by
+minute, SpO₂ readings, weight and height, ECG recordings (with waveforms) and
+irregular rhythm notifications. The same files come from
+`/api/export?dataset=&format=csv|json&from=&to=`, with `dataset` one of `daily`,
+`scores`, `sleep`, `workouts`, `heart-rate`, `steps`, `spo2`, `body`, `ecg`, `irn`.
+In CSV, text that starts like a spreadsheet formula gets a leading `'`. ECG CSV has
+one row per waveform sample (`sample`, `value`), with the recording's details
+repeated; a 30-second recording is about 7,500 rows, so use the dates to stay within
+a spreadsheet's row limit. JSON keeps one record per ECG. The page fetches the whole
+file before saving it, so a failed export is shown and nothing is saved. Closing the
+dialog while it prepares cancels the export.
+
+## Backups
+
+All data is in one SQLite database, `data/health.db`. Once a night the app copies
+it to `data/backups/health-YYYYMMDDTHHMMSSZ.db.gz` (time in UTC; a second backup in
+the same second adds `_001`). The copy is taken while the app runs, checked for
+integrity, compressed, and only then given its name, without replacing any file.
+New files are readable by their owner only.
+
+**In a backup:** everything in the database — synced data, scores and your settings.
+**Not in a backup:** `token.json` (your Google sign-in), `credentials.json` and
+`.env`. After restoring onto a new machine, set up the client and connect again.
+A backup is not encrypted and holds your health data.
+
+- **When:** at `BACKUP_TIME` in the app's time zone (`TZ`, else the one from your
+  Google account, else UTC), and at startup if the newest backup is more than 24
+  hours old. Nothing is backed up while there is no data. A failed backup is tried
+  again after a minute, then less often, up to hourly, and the page shows the error.
+- **Retention:** the newest `BACKUP_KEEP` backups, plus the newest one of each of
+  the `BACKUP_KEEP_WEEKLY` ISO weeks (UTC) before the newest backup's week that
+  have no backup among those. Files dated more than 5 minutes in the future are
+  neither counted nor deleted. Only files with the exact name above are ever
+  deleted.
+- **A much smaller backup** (under half the size of an earlier one) may mean lost
+  data, so nothing is deleted and the page warns until you remove the larger old
+  files, or the data has grown back.
+- **One folder per instance:** do not share `BACKUP_DIR` between two copies of the
+  app. Each deletes old backups and leftover temp folders there as its own.
+- **By hand:** **Export** in the header has **Back up now** (at most once a minute)
+  and **Download latest**. The API is `POST /api/backup` (JSON content type),
+  `GET /api/backup` and `GET /api/backup/download` (`?file=` for a listed name).
+  `BACKUP_ENABLED=false` turns off only the nightly backups.
+
+**Copies on the same disk do not survive its loss. Copying backups to another
+machine or drive is up to you.**
