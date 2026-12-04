@@ -81,6 +81,10 @@ a spreadsheet's row limit. JSON keeps one record per ECG. The page fetches the w
 file before saving it, so a failed export is shown and nothing is saved. Closing the
 dialog while it prepares cancels the export.
 
+Exports need HTTP/1.1, and an HTTP/1.0 request gets a 505, because a streamed
+HTTP/1.0 body cannot show that it was cut short. Behind nginx, set
+`proxy_http_version 1.1;`.
+
 ## Backups
 
 All data is in one SQLite database, `data/health.db`. Once a night the app copies

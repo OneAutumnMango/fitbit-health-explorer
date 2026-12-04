@@ -7,7 +7,6 @@ const path = require('path');
 const http = require('http');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
-const { setTimeout: sleep } = require('timers/promises');
 const { loadConfig, backupDirWarning, hostName, STATIC_FILES } = require('./config');
 const { createScheduler } = require('./scheduler');
 const { createBackups, FUTURE_SLACK_MS } = require('./backup');
@@ -28,7 +27,6 @@ const MAX_BODY_BYTES = 10 * 1024;
 const ALL_DAYS = 36500; // days=all
 const MAX_HEATMAP_DAYS = 366;
 const MAX_WORKOUTS = 200;
-const RESET_DELAY_MS = 100; // before an HTTP/1.0 export is cut
 const MIN_BACKUP_INTERVAL_MS = 60000; // between backups asked for
 // What needs Google or backups, as 'METHOD path'; so does the OAuth callback.
 const NOT_IN_DEMO = new Set(['POST /api/sync', 'POST /api/auth/complete', 'POST /api/auth/disconnect',
@@ -139,6 +137,10 @@ function createServer({ config, store, auth, scheduler, publicDir, backups: give
   const view = (query) => ({ days: parseDays(query.get('days')), date: asOf(query), timeZone: timeZone() });
 
   async function exportData(req, res, query) {
+    // HTTP/1.0 ends a streamed body by closing, so a cut file would look complete.
+    if (req.httpVersion === '1.0') {
+      throw httpError(505, 'Exports need HTTP/1.1. Behind nginx, set `proxy_http_version 1.1;`');
+    }
     const dataset = query.get('dataset');
     const format = query.get('format');
     if (!DATASETS.includes(dataset)) throw httpError(400, 'Unknown dataset');
@@ -154,19 +156,8 @@ function createServer({ config, store, auth, scheduler, publicDir, backups: give
       'Content-Disposition': `attachment; filename="${name}.${format}"`,
     });
     const all = async function* () {
-      try {
-        yield first.value;
-        yield* chunks;
-      } catch (e) {
-        // HTTP/1.0 ends a body by closing, so only a reset says it was cut.
-        if (req.httpVersion === '1.0') {
-          // Node 22 clients take a reset that arrives with data as a clean end,
-          // so let the data sent so far be read first.
-          await sleep(RESET_DELAY_MS);
-          if (!req.socket.destroyed) req.socket.resetAndDestroy();
-        }
-        throw e;
-      }
+      yield first.value;
+      yield* chunks;
     };
     try {
       await pipeline(Readable.from(all()), res);

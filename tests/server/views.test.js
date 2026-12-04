@@ -118,27 +118,28 @@ test('the heart rhythm notice does not depend on daily metrics', async (t) => {
   assert.deepEqual(data.scores, { date: null, today: null, series: [] });
 });
 
-test('an HTTP/1.0 export that fails part way ends in a reset, not a clean close', async (t) => {
-  const { port, store } = await start(t);
-  const rows = [];
-  for (let i = 0; i < 6000; i++) {
-    rows.push({ minute: `${new Date(Date.UTC(2026, 5, 1) + i * 60000).toISOString().slice(0, 16)}Z`, steps: i });
-  }
-  store.upsertStepMinutes(rows);
-  const page = store.getSamplePage.bind(store);
-  let calls = 0;
-  store.getSamplePage = (...args) => { if (calls++) throw new Error('boom'); return page(...args); };
-  t.mock.method(console, 'error', () => {});
-  const error = await new Promise((resolve) => {
+test('an export over HTTP/1.0 is a 505; other routes still answer', async (t) => {
+  const { port } = await start(t);
+  const get10 = (p) => new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1', () => {
-      socket.write('GET /api/export?dataset=steps&format=csv HTTP/1.0\r\nHost: localhost\r\n\r\n');
+      socket.write(`GET ${p} HTTP/1.0\r\nHost: localhost\r\n\r\n`);
     });
-    let failure = null;
-    socket.on('data', () => {});
-    socket.on('error', (e) => { failure = e; });
-    socket.on('close', () => resolve(failure));
+    let text = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => { text += chunk; });
+    socket.on('error', reject);
+    socket.on('end', () => {
+      const [head, body] = text.split('\r\n\r\n');
+      resolve({ head, status: Number(head.split(' ')[1]), body });
+    });
   });
-  assert.equal(error?.code, 'ECONNRESET');
+  const r = await get10('/api/export?dataset=steps&format=csv');
+  assert.equal(r.status, 505);
+  assert.doesNotMatch(r.head, /content-disposition/i);
+  assert.deepEqual(JSON.parse(r.body), {
+    success: false, message: 'Exports need HTTP/1.1. Behind nginx, set `proxy_http_version 1.1;`',
+  });
+  assert.equal((await get10('/api/settings')).status, 200);
 });
 
 // Records of every dated kind on each of `dates`, at midday UTC.
