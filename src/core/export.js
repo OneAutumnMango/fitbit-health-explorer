@@ -40,7 +40,7 @@ const RECORDS = {
   daily: { rows: (store, { from, to }) => store.getMetricsRange(from, to) },
   scores: { rows: (store, { from, to }) => store.getScoresRange(from, to) },
   sleep: {
-    columns: ['date', 'start', 'end', 'durationMin', 'asleepMin', 'type', 'nap', 'main', 'device', 'stages', 'stageTimeline'],
+    columns: ['date', 'start', 'end', 'durationMin', 'asleepMin', 'toSleepMin', 'afterWakeMin', 'type', 'nap', 'main', 'device', 'stages', 'stageTimeline'],
     rows: (store, { from, to }) => store.getSleepSessions(from, to),
   },
   workouts: {

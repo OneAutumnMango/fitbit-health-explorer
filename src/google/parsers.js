@@ -66,6 +66,8 @@ function sleepSession(point) {
     end: s.interval?.endTime,
     durationMin: durationMinutes(s.interval),
     asleepMin: num(s.summary?.minutesAsleep) ?? fromStages,
+    toSleepMin: num(s.summary?.minutesToFallAsleep),
+    afterWakeMin: num(s.summary?.minutesAfterWakeUp),
     stages,
     stageTimeline,
     type: s.type,

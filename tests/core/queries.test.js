@@ -78,7 +78,7 @@ test('sleep: nights with naps, averages, regularity, SpO2 and skin temperature',
   const view = q.sleepView(store, { days: 30, timeZone: 'UTC' });
   assert.deepEqual(view.nights[0], {
     date: '2026-06-01', start: '2026-06-01T00:00:00Z', end: '2026-06-01T08:00:00Z', durationMin: 480,
-    asleepMin: 400, efficiency: 83, stages: { DEEP: 100, LIGHT: 300 },
+    asleepMin: 400, efficiency: 83, stages: { DEEP: 100, LIGHT: 300 }, toSleepMin: null, afterWakeMin: null,
     naps: [{ start: '2026-06-01T14:00:00Z', end: '2026-06-01T15:00:00Z', durationMin: 60, asleepMin: 50 }],
   });
   assert.equal(view.nights.length, 3);
@@ -214,4 +214,17 @@ test('sleep view carries the real timeline of the latest main night, not of a la
   assert.deepEqual(q.sleepView(store, { days: 30, timeZone: 'UTC' }).timeline, timeline);
   store.reset();
   assert.deepEqual(q.sleepView(store, { days: 30, timeZone: 'UTC' }).timeline, []);
+});
+
+test('sleep nights give the main sleep minutes to fall asleep and after waking', (t) => {
+  const store = open(t);
+  store.upsertSleepSessions([
+    session('2026-06-01T00:00:00Z', '2026-06-01T08:00:00Z', { toSleepMin: 12, afterWakeMin: 0 }),
+    session('2026-06-01T14:00:00Z', '2026-06-01T15:00:00Z', { nap: true, main: false, toSleepMin: 3, afterWakeMin: 4 }),
+    // Stored before these were read.
+    session('2026-06-02T00:00:00Z', '2026-06-02T08:00:00Z'),
+    session('2026-06-03T14:00:00Z', '2026-06-03T15:00:00Z', { nap: true, main: false, toSleepMin: 3, afterWakeMin: 4 }),
+  ], 'UTC');
+  const { nights } = q.sleepView(store, { days: 30, timeZone: 'UTC' });
+  assert.deepEqual(nights.map((n) => [n.toSleepMin, n.afterWakeMin]), [[12, 0], [null, null], [null, null]]);
 });

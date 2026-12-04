@@ -35,6 +35,8 @@ function sleepFields(s) {
     sleepStageTimeline: s.stageTimeline,
     sleepStart: s.start,
     sleepEnd: s.end,
+    sleepToSleepMin: s.toSleepMin ?? null,
+    sleepAfterWakeMin: s.afterWakeMin ?? null,
   };
 }
 
@@ -59,8 +61,8 @@ function buildRecords(dash, { timeZone = 'UTC' } = {}) {
 
   const rec = dash.recovery || {};
   (rec.restingHeartRate?.series || []).forEach((p) => put(p.date, { restingHr: p.value }));
-  (rec.hrv?.series || []).forEach((p) => put(p.date, { hrv: p.value }));
-  (rec.spo2?.series || []).forEach((p) => put(p.date, { spo2: p.value }));
+  (rec.hrv?.series || []).forEach((p) => put(p.date, { hrv: p.value, ...p.extra }));
+  (rec.spo2?.series || []).forEach((p) => put(p.date, { spo2: p.value, ...p.extra }));
   (rec.respiratoryRate?.series || []).forEach((p) => put(p.date, { respiratoryRate: p.value }));
 
   const act = dash.activity || {};

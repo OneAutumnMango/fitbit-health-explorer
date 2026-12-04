@@ -578,3 +578,36 @@ test('a full rescore that fails keeps the fetches going and is retried by the ne
   assert.equal(s.getScores(old).recovery, null);
   assert.equal(s.getSyncState().rescorePending, false);
 });
+
+test('sleepSession reads the minutes to fall asleep and after waking, keeping zero', () => {
+  const parsed = (summary) => parsers.sleepSession({ sleep: { interval: {}, summary } });
+  const s = parsed({ minutesToFallAsleep: '12', minutesAfterWakeUp: '0' });
+  assert.equal(s.toSleepMin, 12);
+  assert.equal(s.afterWakeMin, 0);
+  for (const summary of [undefined, {}, { minutesToFallAsleep: '', minutesAfterWakeUp: 'soon' }]) {
+    const none = parsed(summary);
+    assert.equal(none.toSleepMin, null);
+    assert.equal(none.afterWakeMin, null);
+  }
+});
+
+test('buildRecords copies HRV, SpO2 and sleep detail into the date', () => {
+  const r = buildRecords({
+    recovery: {
+      hrv: { series: [{ date: '2026-06-22', value: 40, extra: { hrvDeepRmssd: 55, hrvEntropy: 0, nonRemHr: 52 } }] },
+      spo2: { series: [{ date: '2026-06-22', value: 97, extra: { spo2Low: 94, spo2High: 99 } }] },
+    },
+    sleep: { sessions: [{ ...sampleDashboard.sleep.sessions[0], toSleepMin: 12, afterWakeMin: 0 }] },
+  });
+  const d = r['2026-06-22'];
+  assert.deepEqual(
+    [d.hrv, d.hrvDeepRmssd, d.hrvEntropy, d.nonRemHr, d.spo2, d.spo2Low, d.spo2High, d.sleepToSleepMin, d.sleepAfterWakeMin],
+    [40, 55, 0, 52, 97, 94, 99, 12, 0]);
+});
+
+test('buildRecords adds no detail keys without detail; an old session has null sleep detail', () => {
+  const d = buildRecords(sampleDashboard)['2026-06-22'];
+  for (const key of ['hrvDeepRmssd', 'hrvEntropy', 'nonRemHr', 'spo2Low', 'spo2High', 'extra']) assert.ok(!(key in d), key);
+  assert.equal(d.sleepToSleepMin, null);
+  assert.equal(d.sleepAfterWakeMin, null);
+});

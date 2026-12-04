@@ -126,3 +126,55 @@ test('the account id is the health user id, or null when Google does not tell', 
   assert.equal(await getAccountId({ accessToken: 't', request: async () => ({ name: 'users/me/identity' }) }), null);
   assert.equal(await getAccountId({ accessToken: 't', request: async () => { throw new Error('403'); } }), null);
 });
+
+// A getDashboard() call that answers each given data type with one point.
+async function recoveryOf(values) {
+  const types = { hrv: 'daily-heart-rate-variability', spo2: 'daily-oxygen-saturation' };
+  const keys = { hrv: 'dailyHeartRateVariability', spo2: 'dailyOxygenSaturation' };
+  const d = await run(async (_t, _m, p) => {
+    const name = Object.keys(types).find((n) => p.includes(`/${types[n]}/`));
+    if (!values[name]) return {};
+    return { dataPoints: [{ [keys[name]]: { date: { year: 2026, month: 6, day: 21 }, ...values[name] } }] };
+  });
+  return d.recovery;
+}
+
+test('HRV and SpO2 points carry their detail', async () => {
+  const r = await recoveryOf({
+    hrv: {
+      averageHeartRateVariabilityMilliseconds: 40, deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds: 55,
+      entropy: 2.5, nonRemHeartRateBeatsPerMinute: '52',
+    },
+    spo2: { averagePercentage: 97, lowerBoundPercentage: 94, upperBoundPercentage: 99 },
+  });
+  assert.equal(r.hrv.latest.value, 40);
+  assert.deepEqual(r.hrv.latest.extra, { hrvDeepRmssd: 55, hrvEntropy: 2.5, nonRemHr: 52 });
+  assert.deepEqual(r.spo2.latest.extra, { spo2Low: 94, spo2High: 99 });
+});
+test('absent, empty and non-numeric detail gives no keys', async () => {
+  const bare = await recoveryOf({
+    hrv: { averageHeartRateVariabilityMilliseconds: 40 }, spo2: { averagePercentage: 97 },
+  });
+  assert.ok(!('extra' in bare.hrv.latest));
+  assert.ok(!('extra' in bare.spo2.latest));
+  const bad = await recoveryOf({
+    hrv: {
+      averageHeartRateVariabilityMilliseconds: 40, deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds: '',
+      entropy: 'n/a', nonRemHeartRateBeatsPerMinute: null,
+    },
+    spo2: { averagePercentage: 97, lowerBoundPercentage: '', upperBoundPercentage: 99 },
+  });
+  assert.ok(!('extra' in bad.hrv.latest));
+  assert.deepEqual(bad.spo2.latest.extra, { spo2High: 99 });
+});
+test('zero detail values are kept', async () => {
+  const r = await recoveryOf({
+    hrv: {
+      averageHeartRateVariabilityMilliseconds: 40, deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds: 0,
+      entropy: 0, nonRemHeartRateBeatsPerMinute: '0',
+    },
+    spo2: { averagePercentage: 97, lowerBoundPercentage: 0, upperBoundPercentage: 0 },
+  });
+  assert.deepEqual(r.hrv.latest.extra, { hrvDeepRmssd: 0, hrvEntropy: 0, nonRemHr: 0 });
+  assert.deepEqual(r.spo2.latest.extra, { spo2Low: 0, spo2High: 0 });
+});

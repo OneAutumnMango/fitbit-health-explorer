@@ -5,7 +5,7 @@ const { localDate } = require('../core/dates');
 const { addDays } = require('../core/baselines');
 const parsers = require('./parsers');
 
-const { civilToISO, isoDate, durationMinutes } = parsers;
+const { civilToISO, isoDate, durationMinutes, num } = parsers;
 const WEARABLES = 'users/me/dataSourceFamilies/google-wearables';
 const MAX_RETRY_WAIT_S = 60;
 const REQUEST_DEADLINE_MS = 120000;
@@ -230,8 +230,14 @@ async function getDashboard({
     profile: shapeProfile(profile),
     recovery: {
       restingHeartRate: shapeDailySeries(restingHr, 'dailyRestingHeartRate', (v) => Number(v.beatsPerMinute), 'bpm'),
-      hrv: shapeDailySeries(hrv, 'dailyHeartRateVariability', (v) => v.averageHeartRateVariabilityMilliseconds, 'ms'),
-      spo2: shapeDailySeries(spo2, 'dailyOxygenSaturation', (v) => v.averagePercentage, '%'),
+      hrv: shapeDailySeries(hrv, 'dailyHeartRateVariability', (v) => v.averageHeartRateVariabilityMilliseconds, 'ms',
+        (v) => ({
+          hrvDeepRmssd: num(v.deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds),
+          hrvEntropy: num(v.entropy),
+          nonRemHr: num(v.nonRemHeartRateBeatsPerMinute),
+        })),
+      spo2: shapeDailySeries(spo2, 'dailyOxygenSaturation', (v) => v.averagePercentage, '%',
+        (v) => ({ spo2Low: num(v.lowerBoundPercentage), spo2High: num(v.upperBoundPercentage) })),
       respiratoryRate: shapeDailySeries(respRate, 'dailyRespiratoryRate', (v) => v.breathsPerMinute, '/min'),
     },
     activity: {
@@ -256,14 +262,21 @@ function shapeProfile(r) {
   };
 }
 
-// daily-* list types: each dataPoint has [key].date + value
-function shapeDailySeries(r, key, extract, unit) {
+// The values that are present, as { extra }, or nothing if none is.
+function present(values) {
+  const known = Object.entries(values).filter(([, value]) => value != null);
+  return known.length ? { extra: Object.fromEntries(known) } : {};
+}
+
+// daily-* list types: each dataPoint has [key].date + value. `extras` gives a
+// point's further values, null where there is none.
+function shapeDailySeries(r, key, extract, unit, extras = () => ({})) {
   if (!r.ok) return failure(r);
   const series = r.value
     .map((dp) => {
       const v = dp[key];
       if (!v) return null;
-      return { date: isoDate(v.date), value: extract(v), device: dp.dataSource?.device?.displayName };
+      return { date: isoDate(v.date), value: extract(v), device: dp.dataSource?.device?.displayName, ...present(extras(v)) };
     })
     .filter((x) => x && x.value != null && !Number.isNaN(x.value))
     .sort((a, b) => (a.date < b.date ? 1 : -1)); // newest first

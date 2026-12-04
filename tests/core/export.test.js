@@ -107,3 +107,16 @@ test('ECG CSV has one sample per row, so no cell outgrows a spreadsheet', async 
   assert.equal(lines[1], 'a,2026-06-01T00:00:00Z,60,OK,250,100,0,-12');
   assert.equal(lines.at(-1), 'b,2026-06-02T00:00:00Z,,,,,,');
 });
+
+test('sleep CSV has the minutes to fall asleep and after waking', async (t) => {
+  const store = open(t);
+  store.upsertSleepSessions([
+    { start: '2026-06-01T00:00:00Z', end: '2026-06-01T08:00:00Z', asleepMin: 400, toSleepMin: 12, afterWakeMin: 0 },
+    // Stored before these were read.
+    { start: '2026-06-02T00:00:00Z', end: '2026-06-02T08:00:00Z', asleepMin: 390 },
+  ], 'UTC');
+  const [header, ...rows] = (await collect(store, { dataset: 'sleep', format: 'csv' })).join('').trimEnd().split('\r\n');
+  assert.ok(header.includes('toSleepMin,afterWakeMin'));
+  const at = header.split(',').indexOf('toSleepMin');
+  assert.deepEqual(rows.map((row) => row.split(',').slice(at, at + 2)), [['12', '0'], ['', '']]);
+});

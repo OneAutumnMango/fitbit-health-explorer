@@ -108,6 +108,8 @@ function nightsOf(sessions) {
       asleepMin: main?.asleepMin ?? null,
       efficiency: main ? efficiency(main) : null,
       stages: main?.stages ?? {},
+      toSleepMin: main?.toSleepMin ?? null,
+      afterWakeMin: main?.afterWakeMin ?? null,
       naps: list.filter((s) => s.nap).map(({ start, end, durationMin, asleepMin }) => (
         { start, end, durationMin, asleepMin })),
     };
