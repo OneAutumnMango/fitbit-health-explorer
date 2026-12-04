@@ -217,6 +217,9 @@ function bodyView(store, { days, timeZone }) {
   }
   const weight = [...byDate].filter(([date]) => date >= start).map(([date, kg]) => ({ date, kg }));
   return {
+    bodyFat: (end ? store.getMetricsRange(start, end) : [])
+      .filter((r) => r.bodyFatPct != null)
+      .map((r) => ({ date: r.date, pct: r.bodyFatPct })),
     weight,
     height: heightCm,
     bmi: heightCm ? weight.map(({ date, kg }) => ({ date, value: round1(kg / (heightCm / 100) ** 2) })) : [],
@@ -288,6 +291,7 @@ function trainingView(store, { days, timeZone }) {
       zones: { fat: m.azmFat ?? null, cardio: m.azmCardio ?? null, peak: m.azmPeak ?? null },
       vo2: s.vo2 ?? null,
       fitnessAge: s.fitnessAge ?? null,
+      vo2Device: m.vo2MaxDevice ?? null,
     };
   }).filter((row) => row.date >= start);
 }

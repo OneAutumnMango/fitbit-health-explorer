@@ -28,7 +28,7 @@ test('every view is empty, not broken, with no data', (t) => {
     regularity: { days: [], sri: null }, spo2Night: [], skinTemp: [],
   });
   assert.deepEqual(q.heatmapView(store, { days: 30, timeZone: 'UTC' }), { days: [] });
-  assert.deepEqual(q.bodyView(store, { days: 30, timeZone: 'UTC' }), { weight: [], height: null, bmi: [] });
+  assert.deepEqual(q.bodyView(store, { days: 30, timeZone: 'UTC' }), { weight: [], height: null, bmi: [], bodyFat: [] });
   assert.deepEqual(q.workoutsView(store, { limit: 50, offset: 0 }), { total: 0, workouts: [] });
   assert.deepEqual(q.heartRhythmView(store), { ecg: [], irn: [] });
   assert.equal(q.ecgView(store, 'x'), null);
@@ -133,7 +133,7 @@ test('body: one weight per local day and BMI from the latest height', (t) => {
     { ts: '2026-06-01T20:00:00Z', weightKg: 81 },
   ]);
   assert.deepEqual(q.bodyView(store, { days: 30, timeZone: 'UTC' }), {
-    weight: [{ date: '2026-06-01', kg: 81 }], height: 200, bmi: [{ date: '2026-06-01', value: 20.3 }],
+    weight: [{ date: '2026-06-01', kg: 81 }], height: 200, bmi: [{ date: '2026-06-01', value: 20.3 }], bodyFat: [],
   });
 });
 
@@ -165,7 +165,7 @@ test('training: calendar days, EWMA over the whole history, zones', (t) => {
   assert.deepEqual(rows.map((r) => r.date), ['2026-06-01', '2026-06-02', '2026-06-03']);
   assert.deepEqual(rows[0], {
     date: '2026-06-01', load: 8, trimp: 40, load7: 8, load28: 8,
-    zones: { fat: null, cardio: null, peak: null }, vo2: 45, fitnessAge: 30,
+    zones: { fat: null, cardio: null, peak: null }, vo2: 45, fitnessAge: 30, vo2Device: null,
   });
   assert.equal(rows[1].load7, null);
   assert.equal(rows[2].load7, 10);
@@ -227,4 +227,23 @@ test('sleep nights give the main sleep minutes to fall asleep and after waking',
   ], 'UTC');
   const { nights } = q.sleepView(store, { days: 30, timeZone: 'UTC' });
   assert.deepEqual(nights.map((n) => [n.toSleepMin, n.afterWakeMin]), [[12, 0], [null, null], [null, null]]);
+});
+
+test('body: body fat comes from the daily records within the range, oldest first', (t) => {
+  const store = open(t);
+  store.upsertDailyMetric('2026-06-10', { bodyFatPct: 21.5 });
+  store.upsertDailyMetric('2026-05-01', { bodyFatPct: 25 }); // before the range
+  store.upsertDailyMetric('2026-06-05', { bodyFatPct: 22 });
+  store.upsertDailyMetric('2026-06-08', { steps: 100 }); // no body fat: no row
+  const view = q.bodyView(store, { days: 30, timeZone: 'UTC' });
+  assert.deepEqual(view.bodyFat, [{ date: '2026-06-05', pct: 22 }, { date: '2026-06-10', pct: 21.5 }]);
+  assert.deepEqual(view.weight, []);
+});
+
+test('training rows carry the Google VO2 max, null where there is none', (t) => {
+  const store = open(t);
+  store.upsertDailyMetric('2026-06-01', { vo2MaxDevice: 43.5 });
+  store.upsertDailyMetric('2026-06-02', { steps: 100 });
+  const rows = q.trainingView(store, { days: 30, timeZone: 'UTC' });
+  assert.deepEqual(rows.map((r) => r.vo2Device), [43.5, null]);
 });

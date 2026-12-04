@@ -59,6 +59,12 @@
         ].filter(Boolean).join(' · ')),
       ]));
     }
+    const device = rows.filter((r) => r.vo2Device != null).at(-1);
+    if (device) {
+      card.append(UI.stats([
+        UI.stat('VO₂ max (Google)', UI.fmtNum(device.vo2Device), 'mL/kg/min', `as of ${UI.fmtDate(device.date)}`),
+      ]));
+    }
     if (rows.some((r) => r.vo2 != null)) {
       card.append(UI.lineChart({
         title: 'VO₂peak estimate', unit: 'mL/kg/min', x: rows.map((r) => r.date),

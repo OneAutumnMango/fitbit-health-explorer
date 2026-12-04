@@ -98,6 +98,8 @@
         UI.stat('In bed', UI.fmtDuration(night.durationMin)),
         awakeMin != null && UI.stat('Time awake', UI.fmtDuration(awakeMin)),
         segments.length > 0 && UI.stat('Awakenings', String(segments.filter((s) => s.type === 'AWAKE').length)),
+        night.toSleepMin != null && UI.stat('Time to fall asleep', UI.fmtDuration(night.toSleepMin)),
+        night.afterWakeMin != null && UI.stat('In bed after waking', UI.fmtDuration(night.afterWakeMin)),
         UI.stat('Bedtime to wake', `${UI.fmtClock(night.start)} – ${UI.fmtClock(night.end)}`, null, UI.fmtDate(night.end)),
       ]),
       timeline(night) || '',

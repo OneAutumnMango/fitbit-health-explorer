@@ -1,4 +1,4 @@
-// Body: weight and BMI over time.
+// Body: weight, BMI and body fat over time.
 (function () {
   const { h } = UI;
 
@@ -16,8 +16,8 @@
 
   UI.registerTab('body', {
     load: (api, { days }) => UI.ok(api.getBody({ days })),
-    render(root, { weight, height, bmi }) {
-      if (!weight.length) {
+    render(root, { weight, height, bmi, bodyFat }) {
+      if (!weight.length && !bodyFat.length) {
         root.append(UI.emptyState('No weight recorded in this range',
           'Weight you log in the Fitbit app or with a connected scale appears here, with BMI if your height is known.'
             + (height ? ` Height on record: ${UI.fmtNum(height)} cm.` : ''),
@@ -25,9 +25,13 @@
         return;
       }
       root.append(h('div', { class: 'grid charts' }, [
-        trend('Weight', weight, (r) => r.kg, 'kg', 'c-accent'),
+        weight.length ? trend('Weight', weight, (r) => r.kg, 'kg', 'c-accent')
+          : UI.emptyCard('Weight', 'No weight recorded in this range.'),
         bmi.length ? trend('BMI', bmi, (r) => r.value, 'kg/m²', 'c-sleep')
-          : UI.emptyCard('BMI', 'Needs your height, as recorded in the Fitbit app.'),
+          : UI.emptyCard('BMI', weight.length ? 'Needs your height, as recorded in the Fitbit app.'
+            : 'No weight recorded in this range.'),
+        bodyFat.length ? trend('Body fat', bodyFat, (r) => r.pct, '%', 'c-hr')
+          : UI.emptyCard('Body fat', 'No body fat recorded in this range.'),
         h('p', { class: 'wide chart-unit', text: height
           ? `BMI is weight divided by height squared, using your latest recorded height of ${UI.fmtNum(height)} cm. It says nothing about body composition.`
           : 'No height is recorded.' }),

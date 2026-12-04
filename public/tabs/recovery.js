@@ -62,7 +62,7 @@
   function metricChart(title, series, unit, cls, emptyText, extra) {
     if (!series?.length) return UI.emptyCard(title, emptyText);
     const points = UI.calendarSeries(series, (r) => r.value);
-    const card = UI.card(title, { extra, sub: `Latest ${UI.fmtNum(series[0].value)} ${unit} on ${UI.fmtDate(series[0].date)}` });
+    const card = UI.card(title, { extra, sub: `Latest ${[UI.fmtNum(series[0].value), unit].filter(Boolean).join(' ')} on ${UI.fmtDate(series[0].date)}` });
     card.append(UI.lineChart({
       title, unit, x: points.map((p) => p.date),
       series: [{ name: title, values: points.map((p) => p.value), cls }],
@@ -70,9 +70,39 @@
     return card;
   }
 
+  // Daily records (oldest first) as one metric's series, newest first.
+  const seriesOf = (records, key) => records.filter((r) => r[key] != null)
+    .map((r) => ({ date: r.date, value: r[key] })).reverse();
+
+  // The daily average within the lowest and highest readings of the night.
+  function spo2Range(records) {
+    const title = 'SpO₂ range';
+    const bounded = (r) => r?.spo2Low != null && r.spo2High != null;
+    const latest = records.filter(bounded).at(-1);
+    if (!latest) return UI.emptyCard(title, 'Measured during sleep. No range in these days.');
+    const rows = new Map(records.filter((r) => bounded(r) || r.spo2 != null).map((r) => [r.date, r]));
+    const dates = UI.calendarSeries([...rows.values()], () => 0).map((p) => p.date);
+    const column = (key) => dates.map((d) => rows.get(d)?.[key] ?? null);
+    const bound = (key) => dates.map((d) => (bounded(rows.get(d)) ? rows.get(d)[key] : null));
+    const card = UI.card(title, {
+      sub: `Latest ${UI.fmtNum(latest.spo2Low)}–${UI.fmtNum(latest.spo2High)} % on ${UI.fmtDate(latest.date)}`,
+    });
+    card.append(UI.lineChart({
+      title, unit: '%', x: dates,
+      series: [{ name: 'Average', values: column('spo2'), cls: 'c-accent' }],
+      band: { name: 'Range', low: bound('spo2Low'), high: bound('spo2High') },
+    }));
+    return card;
+  }
+
   UI.registerTab('recovery', {
-    load: (api, { days }) => UI.ok(api.getCachedInsights({ days })),
-    render(root, data, ctx) {
+    async load(api, { days }) {
+      const [insights, trends] = await Promise.all([
+        UI.ok(api.getCachedInsights({ days })), UI.ok(api.getTrends({ days })),
+      ]);
+      return { insights, records: trends.metrics };
+    },
+    render(root, { insights: data, records }, ctx) {
       if (!data?.dashboard) {
         root.append(UI.emptyState('No recovery data yet',
           'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
@@ -95,6 +125,10 @@
           UI.infoButton('Resting heart rate', 'restingHr', ctx.openInfo)),
         metricChart('Respiratory rate', recovery.respiratoryRate.series, 'breaths/min', 'c-sleep', 'Measured during sleep. None in this range.'),
         metricChart('SpO₂', recovery.spo2.series, '%', 'c-accent', 'Measured during sleep. None in this range.'),
+        spo2Range(records),
+        metricChart('Deep-sleep HRV', seriesOf(records, 'hrvDeepRmssd'), 'ms', 'c-accent', 'Measured during deep sleep. None in this range.'),
+        metricChart('Non-REM heart rate', seriesOf(records, 'nonRemHr'), 'bpm', 'c-hr', 'Measured during sleep. None in this range.'),
+        metricChart('HRV entropy', seriesOf(records, 'hrvEntropy'), '', 'c-sleep', 'Measured during sleep. None in this range.'),
       ]));
     },
   });

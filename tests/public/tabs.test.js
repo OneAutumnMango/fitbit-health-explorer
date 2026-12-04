@@ -207,12 +207,12 @@ test('zone minutes alone are enough to show the activity tab', (t) => {
   assert.deepEqual(valueRows(cardOf(doc, ZONES)), [['0']]);
 });
 
-function latestNight(t, stages, timeline) {
+function latestNight(t, stages, timeline, fields = {}) {
   const doc = install(t);
   load('tabs/sleep.js');
   const night = {
     date: '2026-06-02', start: '2026-06-01T23:00:00Z', end: '2026-06-02T07:00:00Z',
-    durationMin: 480, asleepMin: 455, efficiency: 95, stages, naps: [],
+    durationMin: 480, asleepMin: 455, efficiency: 95, stages, naps: [], ...fields,
   };
   UI.getTab('sleep').render(doc.body, {
     nights: [night], averages: { nights: 0 }, regularity: { days: [] }, spo2Night: [], skinTemp: [], timeline,
@@ -242,4 +242,140 @@ test('a staged night without an AWAKE stage has zero awakenings and no time awak
   const card = latestNight(t, { LIGHT: 300, DEEP: 60 }, segmentsOf('LIGHT', 'DEEP'));
   assert.ok(statTexts(card).includes('Awakenings0'));
   assert.doesNotMatch(card.textContent, /Time awake/);
+});
+
+test('the latest night shows time to fall asleep and time in bed after waking', (t) => {
+  const stats = statTexts(latestNight(t, {}, [], { toSleepMin: 12, afterWakeMin: 3 }));
+  assert.ok(stats.includes('Time to fall asleep12m'));
+  assert.ok(stats.includes('In bed after waking3m'));
+});
+
+test('zero minutes to fall asleep or after waking are shown as zero', (t) => {
+  const stats = statTexts(latestNight(t, {}, [], { toSleepMin: 0, afterWakeMin: 0 }));
+  assert.ok(stats.includes('Time to fall asleep0m'));
+  assert.ok(stats.includes('In bed after waking0m'));
+});
+
+test('each of the two sleep times shows only when it is known', (t) => {
+  const neither = latestNight(t, {}, [], { toSleepMin: null, afterWakeMin: null }).textContent;
+  assert.doesNotMatch(neither, /Time to fall asleep|In bed after waking/);
+  const one = latestNight(t, {}, [], { toSleepMin: null, afterWakeMin: 4 }).textContent;
+  assert.doesNotMatch(one, /Time to fall asleep/);
+  assert.match(one, /In bed after waking4m/);
+});
+
+const NEW_RECOVERY = ['Deep-sleep HRV', 'Non-REM heart rate', 'HRV entropy', 'SpO₂ range'];
+
+async function renderRecovery(t, metrics) {
+  const doc = install(t);
+  load('tabs/recovery.js');
+  const tab = UI.getTab('recovery');
+  const asked = [];
+  const none = { series: [] };
+  const api = {
+    getCachedInsights: async (q) => { asked.push(['insights', q.days]); return ok({
+      dashboard: { recovery: { hrv: none, restingHeartRate: none, respiratoryRate: none, spo2: none } },
+      scores: { today: null, series: [] },
+    }); },
+    getTrends: async (q) => { asked.push(['trends', q.days]); return ok({ metrics }); },
+  };
+  tab.render(doc.body, await tab.load(api, { days: '30' }), { openInfo() {} });
+  return { doc, asked };
+}
+
+const subOf = (card) => card.querySelector('p.sub')?.textContent;
+const day = (iso) => UI.fmtDate(iso);
+
+test('recovery shows the HRV detail and SpO2 range from the trends of the same range', async (t) => {
+  const { doc, asked } = await renderRecovery(t, [
+    { date: '2026-06-01', hrvDeepRmssd: 40, nonRemHr: 55, hrvEntropy: 2.5, spo2: 96, spo2Low: 93, spo2High: 98 },
+    { date: '2026-06-02', hrvDeepRmssd: 48, nonRemHr: 52, hrvEntropy: 3.1, spo2: 97, spo2Low: 94, spo2High: 99 },
+  ]);
+  assert.deepEqual(asked.sort(), [['insights', '30'], ['trends', '30']]);
+  // Trends are oldest first; "Latest" is the newest one.
+  assert.equal(subOf(cardOf(doc, 'Deep-sleep HRV')), `Latest 48 ms on ${day('2026-06-02')}`);
+  assert.equal(subOf(cardOf(doc, 'Non-REM heart rate')), `Latest 52 bpm on ${day('2026-06-02')}`);
+  assert.equal(subOf(cardOf(doc, 'HRV entropy')), `Latest 3.1 on ${day('2026-06-02')}`);
+  assert.equal(subOf(cardOf(doc, 'SpO₂ range')), `Latest 94–99 % on ${day('2026-06-02')}`);
+  assert.deepEqual(valueRows(cardOf(doc, 'Deep-sleep HRV')), [['48'], ['40']]);
+  // Average, then the bounds of the band.
+  assert.deepEqual(valueRows(cardOf(doc, 'SpO₂ range')), [['97', '94–99'], ['96', '93–98']]);
+});
+
+test('recovery without any of the new values shows an empty card for each', async (t) => {
+  const { doc } = await renderRecovery(t, [{ date: '2026-06-01', spo2: 96 }]);
+  for (const title of NEW_RECOVERY) assert.match(cardOf(doc, title).textContent, /No data yet/, title);
+});
+
+test('recovery with partial data fills only the series it has, and shows zero as zero', async (t) => {
+  const { doc } = await renderRecovery(t, [
+    { date: '2026-06-01', hrvEntropy: 0, spo2Low: 93, spo2High: 98 },
+    { date: '2026-06-02', spo2Low: 90 }, // one bound is not a range
+    { date: '2026-06-03' },
+  ]);
+  assert.equal(subOf(cardOf(doc, 'HRV entropy')), `Latest 0 on ${day('2026-06-01')}`);
+  assert.equal(subOf(cardOf(doc, 'SpO₂ range')), `Latest 93–98 % on ${day('2026-06-01')}`);
+  assert.deepEqual(valueRows(cardOf(doc, 'SpO₂ range')), [['—', '93–98']]);
+  assert.match(cardOf(doc, 'Deep-sleep HRV').textContent, /No data yet/);
+  assert.match(cardOf(doc, 'Non-REM heart rate').textContent, /No data yet/);
+});
+
+function renderFitness(t, vo2s, insights = {}) {
+  const doc = install(t);
+  load('tabs/training.js');
+  UI.getTab('training').render(doc.body, {
+    rows: vo2s.map((vo2Device, i) => ({ date: `2026-06-0${i + 1}`, zones: {}, vo2Device })),
+    workouts: { total: 0, workouts: [] }, insights, at: 0,
+  }, { api: {}, openSettings() {} });
+  return cardOf(doc, 'Fitness age and VO₂peak estimate');
+}
+
+test('training shows the newest Google VO2 max and its date without the app estimate', (t) => {
+  const card = renderFitness(t, [41, 43.5, null]);
+  assert.match(card.textContent, /No estimate yet/);
+  assert.ok(statTexts(card).includes(`VO₂ max (Google)43.5 mL/kg/minas of ${day('2026-06-02')}`));
+});
+
+test('training shows the Google VO2 max next to the app estimate', (t) => {
+  const card = renderFitness(t, [44], { scores: { today: { date: '2026-06-01', detail: { fitnessAge: { value: 40, vo2: 41 } } } } });
+  assert.match(card.textContent, /VO₂peak estimate41/);
+  assert.match(card.textContent, /VO₂ max \(Google\)44/);
+});
+
+test('training without a Google VO2 max does not show the stat', (t) => {
+  assert.doesNotMatch(renderFitness(t, [null, undefined]).textContent, /VO₂ max \(Google\)/);
+});
+
+function renderBody(t, data) {
+  const doc = install(t);
+  load('tabs/body.js');
+  UI.getTab('body').render(doc.body, { weight: [], height: null, bmi: [], bodyFat: [], ...data });
+  return doc;
+}
+
+test('body fat alone is shown instead of the no-weight empty state', (t) => {
+  const doc = renderBody(t, { height: 180, bodyFat: [{ date: '2026-06-01', pct: 21.5 }] });
+  assert.doesNotMatch(doc.body.textContent, /Weight you log in the Fitbit app/);
+  assert.match(subOf(cardOf(doc, 'Body fat')), /^Latest 21\.5 % on /);
+  assert.match(cardOf(doc, 'Weight').textContent, /No data yet/);
+  assert.match(cardOf(doc, 'BMI').textContent, /No weight recorded/);
+});
+
+test('weight without body fat keeps the weight and has an empty body fat card', (t) => {
+  const doc = renderBody(t, { weight: [{ date: '2026-06-01', kg: 80 }] });
+  assert.match(subOf(cardOf(doc, 'Weight')), /^Latest 80 kg on /);
+  assert.match(cardOf(doc, 'Body fat').textContent, /No data yet/);
+  assert.match(cardOf(doc, 'BMI').textContent, /Needs your height/);
+});
+
+test('body fat shows the newest value first, and a zero as zero', (t) => {
+  const doc = renderBody(t, { bodyFat: [{ date: '2026-06-01', pct: 22 }, { date: '2026-06-02', pct: 0 }] });
+  assert.equal(subOf(cardOf(doc, 'Body fat')), `Latest 0 % on ${UI.fmtDateYear('2026-06-02')}`);
+  assert.deepEqual(valueRows(cardOf(doc, 'Body fat')), [['0'], ['22']]);
+});
+
+test('body with neither weight nor body fat keeps the big empty state', (t) => {
+  const doc = renderBody(t, {});
+  assert.match(doc.body.textContent, /No weight recorded in this range/);
+  assert.equal(cardOf(doc, 'Body fat'), undefined);
 });
