@@ -172,6 +172,7 @@
 
   function bannerMessages() {
     const messages = [];
+    if (status.backupError) messages.push('Backup failed: ' + status.backupError);
     if (!status.hasCredentials) messages.push('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then restart');
     if (status.needsReconnect) messages.push('Google connection expired. Reconnect.');
     if (status.connected && !status.needsReconnect) {
@@ -343,7 +344,19 @@
   $('export-btn').addEventListener('click', () => {
     $('export-message').textContent = '';
     openDialog($('export-modal'));
+    $('backup-message').textContent = '';
+    showBackups();
   });
+
+  // Save a fetched file under its name.
+  function saveFile({ blob, name }) {
+    const href = URL.createObjectURL(blob);
+    const link = h('a', { href, download: name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  }
 
   let exporting = null; // aborts the download being prepared
   // Not `disabled`, so that keyboard focus stays on the button.
@@ -371,12 +384,55 @@
     if (request.signal.aborted) return; // the dialog was closed
     setExporting(null);
     if (!res.success) { $('export-message').textContent = `Export failed: ${res.message}`; return; }
-    const href = URL.createObjectURL(res.blob);
-    const link = h('a', { href, download: res.name });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    saveFile(res);
+  });
+
+  // ---------- backup (in the export dialog) ----------
+  // Not `disabled`, so that keyboard focus stays on a button.
+  const busy = (id, on) => $(id).setAttribute('aria-disabled', String(on));
+  const isBusy = (id) => $(id).getAttribute('aria-disabled') === 'true';
+
+  async function showBackups() {
+    const res = await api.getBackups();
+    if (!res.success) {
+      $('backup-state').textContent = '';
+      $('backup-message').textContent = `Could not read the backups: ${res.message}`;
+      return;
+    }
+    const latest = res.backups.length > 0;
+    const size = latest ? res.backups[0].size : 0;
+    const text = latest
+      ? `Last backup ${new Date(res.newest).toLocaleString()} (${size < 1e5 ? `${Math.ceil(size / 1000)} kB` : `${(size / 1e6).toFixed(1)} MB`}).`
+      : 'No backup yet.';
+    $('backup-state').textContent = res.enabled ? text : `${text} Nightly backups are off.`;
+    busy('backup-download', !latest);
+    if (res.error) $('backup-message').textContent = `Backup failed: ${res.error}`;
+  }
+
+  $('backup-now').addEventListener('click', async () => {
+    if (isBusy('backup-now')) return;
+    busy('backup-now', true);
+    $('backup-now').textContent = 'Backing up…';
+    $('backup-message').textContent = '';
+    const res = await api.createBackup();
+    busy('backup-now', false);
+    $('backup-now').textContent = 'Back up now';
+    if (!res.success) $('backup-message').textContent = `Backup failed: ${res.message}`;
+    await showBackups();
+    await poll(); // the banner follows the outcome
+  });
+
+  let downloading = false;
+  $('backup-download').addEventListener('click', async () => {
+    if (downloading || isBusy('backup-download')) return;
+    downloading = true;
+    $('backup-download').textContent = 'Preparing…';
+    $('backup-message').textContent = '';
+    const res = await api.fetchExport('/api/backup/download');
+    downloading = false;
+    $('backup-download').textContent = 'Download latest';
+    if (res.success) saveFile(res);
+    else $('backup-message').textContent = `Download failed: ${res.message}`;
   });
 
   // ---------- settings ----------

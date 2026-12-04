@@ -8,7 +8,8 @@ const IDS = ['tab-list', 'view', 'notice', 'main', 'days-select', 'refresh-btn',
   'export-message', 'export-dataset', 'export-format', 'export-from', 'export-to', 'settings-btn', 'settings-form',
   'theme-toggle', 'connect-form', 'info-modal', 'modal-close', 'modal-backdrop', 'settings-modal', 'settings-close',
   'settings-backdrop', 'connect-modal', 'connect-close', 'connect-backdrop', 'export-modal', 'export-close',
-  'export-backdrop', 'modal-content', 'export-submit', 'announce'];
+  'export-backdrop', 'modal-content', 'export-submit', 'announce',
+  'backup-state', 'backup-now', 'backup-download', 'backup-message'];
 
 // The shell showing one stub tab. `state` steers the next load and sync time.
 async function shell(t, api = {}) {
@@ -29,6 +30,7 @@ async function shell(t, api = {}) {
     getCachedInsights: async () => ({ success: false }),
     getInsights: async () => ({ success: true }),
     exportUrl: () => '/api/export?x',
+    getBackups: async () => ({ success: true, enabled: true, newest: null, error: null, backups: [] }),
     ...api,
   };
   UI.registerTab('home', {
@@ -132,4 +134,51 @@ test('closing the export dialog while it prepares aborts it and saves nothing', 
   pending[1].resolve({ success: true, blob: 'B', name: 'new.csv' });
   await second;
   assert.deepEqual(links.map((l) => l.getAttribute('download')), ['new.csv']);
+});
+
+const BACKUPS = { success: true, enabled: true, newest: null, error: null, backups: [] };
+
+test('the export dialog shows the last backup and makes one', async (t) => {
+  let reply = BACKUPS;
+  let made = { success: false, message: 'There is no data to back up yet' };
+  const { $ } = await shell(t, { getBackups: async () => reply, createBackup: async () => made });
+  const open = async () => { await $('export-btn').click(); await settle(); };
+  await open();
+  assert.match($('backup-state').textContent, /No backup yet/);
+  assert.equal($('backup-download').getAttribute('aria-disabled'), 'true');
+  await $('backup-now').click();
+  assert.match($('backup-message').textContent, /Backup failed: There is no data/);
+  reply = { ...BACKUPS, newest: new Date().toISOString(), backups: [{ file: 'x', size: 2500000 }] };
+  made = { success: true, file: 'x' };
+  await $('backup-now').click();
+  assert.equal($('backup-message').textContent, '');
+  assert.match($('backup-state').textContent, /Last backup .*2\.5 MB/);
+  assert.equal($('backup-download').getAttribute('aria-disabled'), 'false');
+  assert.equal($('backup-now').textContent, 'Back up now');
+  reply = { ...reply, enabled: false, error: 'disk full' };
+  await open();
+  assert.match($('backup-state').textContent, /Nightly backups are off/);
+  assert.match($('backup-message').textContent, /Backup failed: disk full/);
+});
+
+test('the latest backup is downloaded, and a failure shown', async (t) => {
+  const urls = [];
+  const { $ } = await shell(t, {
+    getBackups: async () => ({ ...BACKUPS, newest: new Date().toISOString(), backups: [{ file: 'x', size: 9 }] }),
+    fetchExport: async (url) => { urls.push(url); return { success: false, message: 'No such backup' }; },
+  });
+  await $('export-btn').click();
+  await settle();
+  await $('backup-download').click();
+  assert.deepEqual(urls, ['/api/backup/download']);
+  assert.match($('backup-message').textContent, /Download failed: No such backup/);
+});
+
+test('a failing backup is shown on the page, connected or not', async (t) => {
+  for (const connected of [true, false]) {
+    const { $ } = await shell(t, {
+      status: async () => ({ hasCredentials: true, connected, lastSyncAt: 1, backupError: 'disk full' }),
+    });
+    assert.match($('banners').textContent, /Backup failed: disk full/);
+  }
 });

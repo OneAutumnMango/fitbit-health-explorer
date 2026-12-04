@@ -53,6 +53,8 @@
       startAuth: () => call('/api/auth/start'),
       completeAuth: (url) => post('/api/auth/complete', { url }),
       logout: () => post('/api/auth/disconnect'),
+      getBackups: () => call('/api/backup'),
+      createBackup: () => post('/api/backup'),
     };
   }
 

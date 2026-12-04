@@ -86,3 +86,11 @@ test('an export is fetched once; an error reply or a cut one is reported', async
   await createApi(async (_url, o) => { options = o; throw new Error('aborted'); }).fetchExport('/x', { signal });
   assert.equal(options.signal, signal);
 });
+
+test('backup calls', async () => {
+  const seen = [];
+  const api = createApi(async (url, options) => { seen.push([url, options?.method, options?.headers?.['Content-Type']]); return { json: async () => ({}) }; });
+  await api.getBackups();
+  await api.createBackup();
+  assert.deepEqual(seen, [['/api/backup', undefined, undefined], ['/api/backup', 'POST', 'application/json']]);
+});
