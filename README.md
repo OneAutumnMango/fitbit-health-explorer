@@ -116,6 +116,10 @@ these `docker compose` commands. The current database is moved aside, not delete
 Its `-wal`, `-shm` and `-journal` files must not stay beside the restored one:
 SQLite would apply them to it and could corrupt it.
 
+**Run the steps one at a time and stop if one fails**; do not start the app after a
+failed restore. If you are restoring because data was lost, also copy the good backup
+somewhere else, so that retention cannot remove it later.
+
 ```bash
 docker compose stop health
 sudo chown -R 1000:1000 data
