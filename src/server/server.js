@@ -7,6 +7,7 @@ const path = require('path');
 const http = require('http');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
+const { setTimeout: sleep } = require('timers/promises');
 const { loadConfig, backupDirWarning, hostName, STATIC_FILES } = require('./config');
 const { createScheduler } = require('./scheduler');
 const { createBackups, FUTURE_SLACK_MS } = require('./backup');
@@ -27,6 +28,7 @@ const MAX_BODY_BYTES = 10 * 1024;
 const ALL_DAYS = 36500; // days=all
 const MAX_HEATMAP_DAYS = 366;
 const MAX_WORKOUTS = 200;
+const RESET_DELAY_MS = 100; // before an HTTP/1.0 export is cut
 const MIN_BACKUP_INTERVAL_MS = 60000; // between backups asked for
 // What needs Google or backups, as 'METHOD path'; so does the OAuth callback.
 const NOT_IN_DEMO = new Set(['POST /api/sync', 'POST /api/auth/complete', 'POST /api/auth/disconnect',
@@ -157,7 +159,12 @@ function createServer({ config, store, auth, scheduler, publicDir, backups: give
         yield* chunks;
       } catch (e) {
         // HTTP/1.0 ends a body by closing, so only a reset says it was cut.
-        if (req.httpVersion === '1.0') req.socket.resetAndDestroy();
+        if (req.httpVersion === '1.0') {
+          // Node 22 clients take a reset that arrives with data as a clean end,
+          // so let the data sent so far be read first.
+          await sleep(RESET_DELAY_MS);
+          if (!req.socket.destroyed) req.socket.resetAndDestroy();
+        }
         throw e;
       }
     };
