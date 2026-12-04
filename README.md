@@ -69,6 +69,59 @@ a spreadsheet's row limit. JSON keeps one record per ECG. The page fetches the w
 file before saving it, so a failed export is shown and nothing is saved. Closing the
 dialog while it prepares cancels the export.
 
+## Data and backups
+
+All data is in one SQLite database, `data/health.db`. Once a night the app copies
+it to `data/backups/health-YYYYMMDDTHHMMSSZ.db.gz` (time in UTC; a second backup in
+the same second adds `_001`). The copy is taken while the app runs, checked for
+integrity, compressed, and only then given its name, without replacing any file.
+New files are readable by their owner only.
+
+**In a backup:** everything in the database — synced data, scores and your settings.
+**Not in a backup:** `token.json` (your Google sign-in), `credentials.json` and
+`.env`. After restoring onto a new machine, set up the client and connect again.
+A backup is not encrypted and holds your health data.
+
+- **When:** at `BACKUP_TIME` in the app's time zone (`TZ`, else the one from your
+  Google account, else UTC), and at startup if the newest backup is more than 24
+  hours old. Nothing is backed up while there is no data. A failed backup is tried
+  again after a minute, then less often, up to hourly, and the page shows the error.
+- **Retention:** the newest `BACKUP_KEEP` backups, plus the newest one of each of
+  the `BACKUP_KEEP_WEEKLY` ISO weeks (UTC) before the newest backup's week that
+  have no backup among those. Files dated more than 5 minutes in the future are
+  neither counted nor deleted. Only files with the exact name above are ever
+  deleted.
+- **By hand:** **Export** in the header has **Back up now** (at most once a minute)
+  and **Download latest**. The API is `POST /api/backup` (JSON content type),
+  `GET /api/backup` and `GET /api/backup/download` (`?file=` for a listed name).
+  `BACKUP_ENABLED=false` turns off only the nightly backups.
+
+**Copies on the same disk do not survive its loss. Copying backups to another
+machine or drive is up to you.**
+
+### Restore
+
+Run these in the folder with `compose.yml`, with your backup's name in place of the
+example, one at a time, and stop if one fails. Backups belong to the container's
+user (see **Run**). The current database is moved aside, not deleted. Its `-wal`, `-shm` and
+`-journal` files must not stay beside the restored one: SQLite would apply them to
+it and could corrupt it.
+
+```bash
+docker compose stop health
+gzip -t data/backups/health-YYYYMMDDTHHMMSSZ.db.gz
+old=data/before-restore-$(date +%Y%m%d-%H%M%S)
+mkdir "$old"
+for f in data/health.db data/health.db-wal data/health.db-shm data/health.db-journal; do
+  if [ -e "$f" ]; then mv "$f" "$old"/; fi
+done
+(umask 077; gunzip -c data/backups/health-YYYYMMDDTHHMMSSZ.db.gz > data/health.db)
+docker compose start health
+```
+
+The next sync fetches what is newer than the backup. Delete the
+`data/before-restore-…` folder once you are satisfied. If your `BACKUP_DIR` is elsewhere, take the file from there.
+
 ## Prerequisites
 
 - Docker with Compose.
@@ -124,6 +177,11 @@ cannot write to it. The container runs as user 1000. If yours differs, start wit
 | `TZ` | your Google account's time zone | Time zone used to group days |
 | `BACKFILL_START` | your membership start date, else 90 days ago | Oldest date (`YYYY-MM-DD`) of history to fetch |
 | `ALLOWED_HOSTS` | none | Extra host names or addresses the dashboard is reached by, comma separated |
+| `BACKUP_ENABLED` | `true` | `false` turns off nightly backups |
+| `BACKUP_TIME` | `03:00` | Time of the nightly backup, `HH:MM` |
+| `BACKUP_KEEP` | `3` | Newest backups to keep (at least 1) |
+| `BACKUP_KEEP_WEEKLY` | `4` | Also keep the newest of this many earlier weeks; `0` for none |
+| `BACKUP_DIR` | `backups` in the data folder | Where backups go. With Compose this is a path inside the container, so it needs its own volume if outside `/data` |
 
 To reach the dashboard from your LAN, change the port line in `compose.yml` to
 `"8080:8080"`, and list the name or address you browse to in `ALLOWED_HOSTS`
@@ -141,7 +199,8 @@ disconnect the account. By default only this machine can reach it. If you expose
 through a Cloudflare Tunnel, put **Cloudflare Access** in front: a plain tunnel is
 public.
 
-Export is covered by this too: anyone who reaches the port can download everything.
+Export and backups are covered by this too: anyone who reaches the port can download
+everything.
 
 `.env` holds your client secret. `data/` holds your health database, `token.json`
 and any `credentials.json`. Both are git-ignored; never commit or share them.
@@ -178,7 +237,7 @@ The choice is saved in your browser.
 
 | Path | Role |
 |------|------|
-| `src/server/` | HTTP server and API, scheduler, configuration |
+| `src/server/` | HTTP server and API, schedulers, backups, configuration |
 | `src/google/` | OAuth and Google Health API calls |
 | `src/sync/` | Chooses what to fetch and stores it |
 | `src/store/` | SQLite database |

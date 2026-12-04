@@ -11,4 +11,9 @@ services:
       BACKFILL_START: ${BACKFILL_START:-}
       OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:8080/oauth/callback}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-}
+      BACKUP_TIME: ${BACKUP_TIME:-}
+      BACKUP_KEEP: ${BACKUP_KEEP:-}
+      BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-}
+      BACKUP_DIR: ${BACKUP_DIR:-}
     restart: unless-stopped
