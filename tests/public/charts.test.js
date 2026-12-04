@@ -205,3 +205,22 @@ test('a sparkline keeps missing days as gaps', (t) => {
   assert.deepEqual(spark.children.map((b) => b.className), ['bar', 'bar gap', 'bar gap', 'bar']);
   assert.match(spark.getAttribute('aria-label'), /2 values in 4 days/);
 });
+
+test('pace is active minutes per km, else duration', () => {
+  assert.equal(UI.paceText({ distanceM: 5000, activeMin: 28, durationMin: 40 }), '5:36 /km');
+  assert.equal(UI.paceText({ distanceM: 2000, durationMin: 11 }), '5:30 /km');
+  for (const w of [{ distanceM: 0, durationMin: 10 }, { durationMin: 10 }, { distanceM: 100 }]) assert.equal(UI.paceText(w), '—');
+});
+
+test('pace rounds whole seconds before splitting and treats null or zero time as missing', () => {
+  assert.equal(UI.paceText({ distanceM: 1001, durationMin: 5 }), '5:00 /km'); // 299.7 s, never 4:60
+  assert.equal(UI.paceText({ distanceM: 1000, durationMin: 6.08 }), '6:05 /km');
+  assert.equal(UI.paceText({ distanceM: 500, durationMin: 40 }), '80:00 /km');
+  assert.equal(UI.paceText({ distanceM: 2000, activeMin: null, durationMin: 11 }), '5:30 /km');
+  assert.equal(UI.paceText({ distanceM: 2000, activeMin: 0, durationMin: 11 }), '5:30 /km');
+  for (const w of [
+    { distanceM: null, activeMin: 10 },
+    { distanceM: 1000, activeMin: null, durationMin: null },
+    { distanceM: 1000, activeMin: 0, durationMin: 0 },
+  ]) assert.equal(UI.paceText(w), '—');
+});

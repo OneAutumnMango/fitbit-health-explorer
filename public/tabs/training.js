@@ -90,10 +90,10 @@
       };
       body.replaceChildren(
         UI.table(
-          ['Type', 'Date', 'Time', 'Duration', 'Distance', 'Calories', 'Avg HR', 'Zone min (light/mod/vig/peak)'],
+          ['Type', 'Date', 'Time', 'Duration', 'Distance', 'Steps', 'Pace', 'Calories', 'Avg HR', 'Zone min (light/mod/vig/peak)'],
           workouts.map((w) => [
             w.displayName || UI.titleCase(w.type) || 'Workout', UI.fmtDateYear(w.start), UI.fmtClock(w.start),
-            UI.fmtDuration(w.durationMin), km(w.distanceM), w.calories != null ? `${Math.round(w.calories)} kcal` : '—',
+            UI.fmtDuration(w.durationMin), km(w.distanceM), UI.fmtNum(w.steps), UI.paceText(w), w.calories != null ? `${Math.round(w.calories)} kcal` : '—',
             w.avgHr ? `${w.avgHr} bpm` : '—', zones(w.zones),
           ]),
           'Workouts, newest first',

@@ -124,3 +124,28 @@ test('the VO2peak estimate shows its range', async (t) => {
   }, { api: {} });
   assert.match(doc.body.textContent, /likely range 35\.5–46\.9/);
 });
+
+function renderWorkout(t, fields) {
+  const doc = install(t);
+  load('tabs/training.js');
+  UI.getTab('training').render(doc.body, {
+    rows: [{ date: '2026-06-01', zones: {} }], insights: {}, at: 0,
+    workouts: { total: 1, workouts: [{ id: 'a', start: '2026-06-01T10:00:00Z', ...fields }] },
+  }, { api: {} });
+  return doc;
+}
+
+test('workouts show steps and pace', (t) => {
+  const text = renderWorkout(t, { distanceM: 5000, activeMin: 28, steps: 6100 }).body.textContent;
+  assert.match(text, /Steps/);
+  assert.match(text, /Pace/);
+  assert.match(text, /5:36 \/km/);
+  assert.ok(text.includes((6100).toLocaleString()));
+});
+
+test('workout steps and pace follow distance; missing is a dash and zero steps is shown', (t) => {
+  const cells = (fields) => renderWorkout(t, fields).body.querySelectorAll('td').map((td) => td.textContent).slice(4, 7);
+  assert.deepEqual(cells({}), ['—', '—', '—']);
+  assert.deepEqual(cells({ steps: null }), ['—', '—', '—']);
+  assert.deepEqual(cells({ steps: 0 }), ['—', '0', '—']);
+});

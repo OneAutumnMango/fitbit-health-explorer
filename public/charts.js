@@ -27,6 +27,13 @@
     if (Math.abs(v) >= 100) return String(Math.round(v));
     return String(Math.round(v * 10) / 10);
   }
+  // Minutes per km, from active time where the workout has it.
+  function paceText({ distanceM, activeMin, durationMin }) {
+    const min = activeMin || durationMin;
+    if (!(distanceM > 0 && min > 0)) return '—';
+    const secs = Math.round((min * 60000) / distanceM);
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} /km`;
+  }
   const titleCase = (s) => (s || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
   function relativeTime(iso, now = Date.now()) {
@@ -768,7 +775,7 @@
 
   const api = {
     STAGES, stageSummary,
-    fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, titleCase, relativeTime,
+    fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, paceText, titleCase, relativeTime,
     niceTicks, tickLabels, binBars, backfillMark, latestOnly, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
     backfillText, trackerText, noticeText,
     TABS, tabFromHash, sectionFromHash, registerTab, getTab, ok,
