@@ -237,19 +237,33 @@ function noteAccount(store, account) {
   store.setSyncState({
     account,
     ...(known && {
-      backfill: null, gap: null, gapFrom: null, lastSyncedDate: null, intradayMarks: null, intradayRefreshed: null,
+      backfill: null, gap: null, gapFrom: null, gapTo: null, lastSyncedDate: null, intradayMarks: null, intradayRefreshed: null,
     }),
   });
 }
 
 // A sync window cut short after a long time offline leaves [last synced, window)
-// for the history fetch to get. Noted once per last synced date.
+// for the history fetch to get. While syncs stay incomplete the window moves on:
+// the end follows it, in a pending gap or as a new one. `gapTo` is the end noted.
 function noteGap(store, fetchStart) {
-  const { lastSyncedDate: last, gap, gapFrom } = store.getSyncState();
-  if (!last || last >= fetchStart || gapFrom === last) return;
-  store.setSyncState({
-    gap: { from: gap && gap.from < last ? gap.from : last, to: fetchStart }, gapFrom: last,
-  });
+  const { lastSyncedDate: last, gap, gapFrom, gapTo } = store.getSyncState();
+  if (!last || last >= fetchStart) return;
+  const seen = gapFrom === last && !!gapTo;
+  if (seen && gapTo >= fetchStart) return;
+  let from = gap && gap.from < last ? gap.from : last;
+  if (seen) from = gap ? gap.from : gapTo;
+  store.setSyncState({ gap: { ...(seen && gap), from, to: fetchStart }, gapFrom: last, gapTo: fetchStart });
+}
+
+// A full rescore that fails must not stop the fetches; a later sync retries it.
+async function rescoreForSync(store) {
+  store.setSyncState({ rescorePending: true });
+  try {
+    await scoring.rescoreAll(store);
+    store.setSyncState({ rescorePending: false });
+  } catch (error) {
+    console.log(`[sync ${new Date().toISOString()}] rescore failed: ${error.message}`);
+  }
 }
 
 // Fetch the sync window, persist it and rescore. `timeZone` overrides the
@@ -282,9 +296,8 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   // A new zone or age changes every day's inputs. Started at once, so that a
   // crash during the requests below cannot leave the old scores for good.
   const settings = store.getSettings();
-  if ((before.timeZone || 'UTC') !== zone || settings.profile?.age !== before.profile?.age) {
-    await scoring.rescoreAll(store);
-  }
+  const changed = (before.timeZone || 'UTC') !== zone || settings.profile?.age !== before.profile?.age;
+  if (changed || store.getSyncState().rescorePending) await rescoreForSync(store);
 
   let intraday = { refreshed: false, hrFrom: null };
   if (health.createFetchers) {

@@ -541,3 +541,40 @@ test('another Google account starts the history fetch and sync over', async () =
   assert.equal(s.getSyncState().gap, null);
   assert.equal(s.getSyncState().account, 'two');
 });
+
+test('the gap end follows the window while syncs stay incomplete', async () => {
+  const s = freshStore();
+  s.setSyncState({ lastSyncedDate: '2026-01-01' });
+  const health = fakeHealth(dashboard({ errored: ['steps'] }));
+  const run = (day) => runSync({ store: s, accessToken: 't', health, now: new Date(`${day}T12:00:00Z`), timeZone: 'UTC' });
+  await run('2026-06-22');
+  await run('2026-06-25');
+  assert.deepEqual(s.getSyncState().gap, { from: '2026-01-01', to: '2026-03-28' });
+  s.setSyncState({ gap: null }); // the history fetch finished it
+  await run('2026-06-25');
+  assert.equal(s.getSyncState().gap, null);
+  await run('2026-06-27');
+  assert.deepEqual(s.getSyncState().gap, { from: '2026-03-28', to: '2026-03-30' });
+});
+
+test('a full rescore that fails keeps the fetches going and is retried by the next sync', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const s = freshStore();
+  const old = addDays(todayISO(), -200);
+  s.upsertDailyMetric(old, { steps: 1 });
+  s.saveScores(old, { recovery: 1 });
+  let fetched = 0;
+  const health = {
+    ...fakeHealth(dashboard()),
+    createFetchers: () => new Proxy({}, { get: () => async () => { fetched++; return []; } }),
+  };
+  const save = s.saveScores;
+  s.saveScores = () => { s.saveScores = save; throw new Error('disk full'); };
+  const run = () => runSync({ store: s, accessToken: 't', health, timeZone: 'Pacific/Auckland' });
+  await run();
+  assert.ok(fetched > 0);
+  assert.equal(s.getScores(old).recovery, 1);
+  await run();
+  assert.equal(s.getScores(old).recovery, null);
+  assert.equal(s.getSyncState().rescorePending, false);
+});
