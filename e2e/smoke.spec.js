@@ -12,7 +12,7 @@ const EXPECTED = {
   home: { figures: 1, drawn: ['.ring-value', '.spark .bar:not(.gap)'] },
   sleep: { figures: 5, drawn: ['rect.sleep-graph-band', 'rect.reg-asleep'] },
   rhythm: { figures: 0, drawn: ['path.wave-line'] },
-  recovery: { figures: 10, drawn: ['.ring-value', 'rect.contrib-up, rect.contrib-down'] },
+  recovery: { figures: 10, drawn: ['.ring-value', 'rect.contrib-up, rect.contrib-down', '.vitals-context'] },
   training: { figures: 5, drawn: [] },
   activity: { figures: 6, drawn: ['rect.heat-steps'] },
   day: { figures: 3, drawn: ['rect.worn'] },

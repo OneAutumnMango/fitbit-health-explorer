@@ -210,6 +210,27 @@
       ],
       refs: [25],
     },
+    vitalsWatch: {
+      title: 'Vitals watch',
+      label: 'adapted from research',
+      what: 'Whether your resting heart rate on the last two days is well above your own usual.',
+      how: [
+        'Usual: the median daily resting heart rate of the 90 days before the two days tested, needing at least 7.',
+        'Alert: both of the two consecutive days are 4 bpm or more above it. Warning: both are 3 bpm or more above it [26].',
+        'If either day is missing, there is no result.',
+        'Respiratory rate and HRV of the later day are shown as standard deviations from the mean of the previous 30 days, needing at least 14. They never change the result [27].',
+        'In [26] a red alert meant overnight resting heart rate at least 4 bpm above the personal median for two nights in a row, and 3 bpm was the warning level. 80% of 84 COVID-19 cases alerted at or before symptom onset or diagnosis.',
+      ],
+      inputs: 'Daily resting heart rate, respiratory rate and HRV.',
+      limits: [
+        'In a related system only 4-10% of alerts were confirmed respiratory infections. [28]',
+        'Stress, alcohol, travel and hard exercise can cause a warning or alert [26][28].',
+        '[26] derived resting heart rate from raw overnight data. This app uses Fitbit\'s daily value, and the 90-day window and 7-night minimum are its own choices.',
+        'A long-lasting rise in resting heart rate slowly becomes the new usual.',
+        'This is not a diagnosis.',
+      ],
+      refs: [26, 27, 28],
+    },
   };
 
   const references = [
@@ -238,6 +259,9 @@
     { n: 23, authors: 'Caliandro R, Streng AA, van Kerkhof LWM, van der Horst GTJ, Chaves I', title: 'Social Jetlag and Related Risks for Human Health: A Timely Review', journal: 'Nutrients', year: 2021, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8707256/', note: 'Review (secondary source), giving Wittmann\'s formula.' },
     { n: 24, authors: 'Sletten TL, Weaver MD, Foster RG, Gozal D, Klerman EB, Rajaratnam SMW, Roenneberg T, Takahashi JS, Turek FW, Vitiello MV, Young MW, Czeisler CA', title: 'The importance of sleep regularity: a consensus statement of the National Sleep Foundation sleep timing and variability panel', journal: 'Sleep Health', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/37684151/', note: 'National Sleep Foundation consensus statement. Abstract only.' },
     { n: 25, authors: 'Van Dongen HP, Maislin G, Mullington JM, Dinges DF', title: 'The cumulative cost of additional wakefulness: dose-response effects on neurobehavioral functions and sleep physiology from chronic sleep restriction and total sleep deprivation', journal: 'Sleep', year: 2003, url: 'https://pubmed.ncbi.nlm.nih.gov/12683469/', note: 'Abstract only. Its experiment lasted 14 days.' },
+    { n: 26, authors: 'Alavi A, Bogu GK, Wang M, et al.', title: 'Real-time alerting system for COVID-19 and other stress events using wearable data', journal: 'Nature Medicine', year: 2022, url: 'https://europepmc.org/article/PMC/PMC8799466' },
+    { n: 27, authors: 'Natarajan A, Su HW, Heneghan C', title: 'Assessment of physiological signs associated with COVID-19 measured using wearable devices', journal: 'NPJ Digital Medicine', year: 2020, url: 'https://europepmc.org/article/PMC/PMC7705652' },
+    { n: 28, authors: 'Esmaeilpour Z, Natarajan A, Su HW, et al.', title: 'Detection of Common Respiratory Infections, Including COVID-19, Using Consumer Wearable Devices in Health Care Workers: Prospective Model Validation Study', journal: 'JMIR Formative Research', year: 2024, url: 'https://europepmc.org/article/PMC/PMC11292157' },
   ];
 
   // Heart rhythm data is not a score, so it has no label or references.

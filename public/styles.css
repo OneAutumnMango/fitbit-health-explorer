@@ -523,6 +523,12 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 36px; }
 }
 .alert a { color: var(--link); font-weight: 600; }
 
+/* ---------------- Vitals watch ---------------- */
+.badge.vitals-flag { color: var(--text); font-weight: 700; border: 2px solid var(--recovery-mid); }
+.badge.vitals-flag.vitals-alert, .alert.vitals-alert { border-color: var(--recovery-low); }
+.vitals-text { margin-top: 8px; font-size: 14px; }
+.card .vitals-context { margin-top: 16px; }
+
 /* ---------------- Regularity grid, breakdown ---------------- */
 .reg-asleep { fill: var(--sleep); }
 .reg-row { fill: var(--track); }

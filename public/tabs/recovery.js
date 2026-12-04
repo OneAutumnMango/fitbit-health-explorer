@@ -74,6 +74,58 @@
     return card;
   }
 
+  // Why there is no level: too short a baseline, else the night before is missing.
+  function vitalsMissing({ baselineNights, nights: [previous] }) {
+    const more = 7 - baselineNights;
+    return more > 0
+      ? `Needs ${more} more night${more === 1 ? '' : 's'} of resting heart rate in the 90 days before ${UI.fmtDate(previous.date)}.`
+      : `No resting heart rate for ${UI.fmtDate(previous.date)}, the night before. Both nights are needed.`;
+  }
+
+  // A context value of the day, with its distance from your usual.
+  function contextStat(label, { value, z, count }, unit) {
+    const short = 14 - count;
+    const against = value == null ? 'none this day'
+      : z != null ? `${z > 0 ? '+' : ''}${z} SD from usual`
+        : short > 0 ? `needs ${short} more earlier day${short === 1 ? '' : 's'}` : 'no variation to compare with';
+    return UI.stat(label, value == null ? '—' : UI.fmtNum(value), unit, against);
+  }
+
+  function vitalsCard(vitals, ctx) {
+    const title = 'Vitals watch';
+    const card = UI.card(title, {
+      wide: true, extra: UI.infoButton(title, 'vitalsWatch', ctx.openInfo),
+      sub: vitals && `Result for ${UI.fmtDate(vitals.date)} · resting heart rate`,
+    });
+    if (!vitals) {
+      card.append(UI.emptyState('No data yet',
+        'Needs resting heart rate for two nights in a row and 7 earlier nights. There is none for the shown day or the day before.'));
+      return card;
+    }
+    const { level, baselineBpm, baselineNights, nights, context } = vitals;
+    const notice = UI.vitalsNotice(vitals);
+    if (notice) {
+      card.append(
+        h('p', { class: `badge vitals-flag vitals-${level}`, text: `⚠ ${notice.word}` }),
+        h('p', { class: 'vitals-text' }, [h('strong', { text: notice.title }), ` ${notice.causes}`]),
+      );
+    } else if (level === 'normal') {
+      card.append(h('p', { class: 'vitals-text', text: 'Resting heart rate is within your usual range.' }));
+    } else card.append(UI.emptyState('No result yet', vitalsMissing(vitals)));
+    card.append(
+      UI.stats([
+        ...nights.map((n) => UI.stat(UI.fmtDate(n.date), n.restingHr == null ? '—' : UI.fmtNum(n.restingHr), 'bpm')),
+        baselineBpm != null && UI.stat('Usual', UI.fmtNum(baselineBpm), 'bpm', `median of ${baselineNights} days`),
+      ]),
+      h('p', { class: 'sub vitals-context', text: `${UI.fmtDate(vitals.date)} against the 30 days before. These do not change the result.` }),
+      UI.stats([
+        contextStat('Respiratory rate', context.respiratoryRate, 'breaths/min'),
+        contextStat('HRV', context.hrv, 'ms'),
+      ]),
+    );
+    return card;
+  }
+
   function metricChart(title, series, unit, cls, emptyText, extra) {
     if (!series?.length) return UI.emptyCard(title, emptyText);
     const points = UI.calendarSeries(series, (r) => r.value);
@@ -134,6 +186,7 @@
         series: [{ name: 'Recovery', values: scored.map((p) => p.value), cls: 'c-good' }],
       }));
       root.append(h('div', { class: 'grid charts' }, [
+        vitalsCard(data.vitals, ctx),
         h('div', { class: 'wide grid gauges' }, [UI.hrvCard(scores.today?.detail?.hrvStatus, { openInfo: ctx.openInfo })]),
         hrvTrend(recovery.hrv.series, scores.series, ctx),
         overnightHrv(hrvNight, night),

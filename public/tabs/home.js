@@ -32,6 +32,16 @@
     ]);
   }
 
+  // Only a warning or alert is shown here; the card on Recovery has the rest.
+  function vitalsBox(vitals) {
+    const notice = UI.vitalsNotice(vitals);
+    return notice && h('div', { class: `alert vitals-${vitals.level}`, role: 'note' }, [
+      h('span', { text: '⚠', 'aria-hidden': 'true' }),
+      h('p', {}, [`${notice.word} for ${UI.fmtDate(vitals.date)}: ${notice.title} ${notice.causes} `,
+        h('a', { href: '#recovery', text: 'Open Recovery' })]),
+    ]);
+  }
+
   function scoreCards(scores, profile, ctx) {
     const t = scores?.today;
     const { recovery, sleep, load, fitnessAge: fit, hrvStatus: hrv } = t?.detail || {};
@@ -202,8 +212,8 @@
     },
     render(root, { insights, trends, workout, nights }, ctx) {
       // With a heart rhythm notice but no daily rows, `dashboard` is null.
-      const { dashboard, scores, notice, compare } = insights || {};
-      root.append(noticeBox(notice) || '');
+      const { dashboard, scores, notice, compare, vitals } = insights || {};
+      root.append(noticeBox(notice) || '', vitalsBox(vitals) || '');
       if (!dashboard && !workout && !nights.length) {
         root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No data to show yet',
           'Your scores, sleep, activity and workouts appear here after the first sync. Wear the tracker, sync it with the Fitbit app, then choose Refresh now.',

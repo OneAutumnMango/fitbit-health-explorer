@@ -302,6 +302,16 @@
     return `Your device sent an irregular rhythm notification on ${fmtDate(notice.start)}.`;
   }
 
+  // The vitals watch's flag and wording; null when there is nothing to point out.
+  function vitalsNotice(vitals) {
+    const word = { alert: 'Alert', warning: 'Warning' }[vitals?.level];
+    return word ? {
+      word,
+      title: 'Your body looks different from usual.',
+      causes: 'Stress, alcohol, travel and hard exercise can cause this.',
+    } : null;
+  }
+
   // ---------- tabs ----------
   const TABS = [
     ['home', 'Home'], ['sleep', 'Sleep'], ['rhythm', 'Heart rhythm'], ['recovery', 'Recovery'],
@@ -807,7 +817,7 @@
     STAGES, stageSummary,
     fmtDate, fmtDateYear, fmtClock, fmtDuration, fmtNum, paceText, titleCase, relativeTime,
     niceTicks, tickLabels, binBars, backfillMark, latestOnly, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
-    backfillText, trackerText, noticeText,
+    backfillText, trackerText, noticeText, vitalsNotice,
     TABS, tabFromHash, sectionFromHash, registerTab, getTab, ok,
     millivolts, hourBins, activeMinutes, shiftDate, localToday, pickableDate, noDataForDay, settingRows, inputRows,
     h, svg, section, card, emptyState, emptyCard, stat, stats, table, dataTable,
