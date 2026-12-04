@@ -417,7 +417,7 @@
     const res = await api.createBackup();
     busy('backup-now', false);
     $('backup-now').textContent = 'Back up now';
-    if (!res.success) $('backup-message').textContent = `Backup failed: ${res.message}`;
+    if (!res.success) $('backup-message').textContent = `No backup made: ${res.message}`;
     await showBackups();
     await poll(); // the banner follows the outcome
   });

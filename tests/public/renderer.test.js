@@ -147,7 +147,7 @@ test('the export dialog shows the last backup and makes one', async (t) => {
   assert.match($('backup-state').textContent, /No backup yet/);
   assert.equal($('backup-download').getAttribute('aria-disabled'), 'true');
   await $('backup-now').click();
-  assert.match($('backup-message').textContent, /Backup failed: There is no data/);
+  assert.match($('backup-message').textContent, /No backup made: There is no data/);
   reply = { ...BACKUPS, newest: new Date().toISOString(), backups: [{ file: 'x', size: 2500000 }] };
   made = { success: true, file: 'x' };
   await $('backup-now').click();
