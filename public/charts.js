@@ -2,7 +2,7 @@
 // registry, DOM builders and hand-drawn SVG charts. Colours come from CSS
 // classes, so a theme change needs no redraw. The pure helpers are also loaded
 // by the tests (module.exports).
-(function () {
+(() => {
   // ---------- formatters ----------
   const asDate = (iso) => new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
   function fmtDate(iso) {
@@ -97,7 +97,10 @@
     let current = null;
     values.forEach((v, i) => {
       if (!Number.isFinite(v)) { current = null; return; }
-      if (!current || (at && at[i] - at[i - 1] > maxGap)) found.push(current = []);
+      if (!current || (at && at[i] - at[i - 1] > maxGap)) {
+        current = [];
+        found.push(current);
+      }
       current.push(i);
     });
     return found;
@@ -797,4 +800,4 @@
   };
   if (typeof module !== 'undefined') module.exports = api;
   else window.UI = api;
-}());
+})();

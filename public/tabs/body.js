@@ -1,5 +1,5 @@
 // Body: weight, BMI and body fat over time.
-(function () {
+(() => {
   const { h } = UI;
 
   // Weighings are often days apart, so the line runs across the days without one.
@@ -38,4 +38,4 @@
       ]));
     },
   });
-}());
+})();

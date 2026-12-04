@@ -1,6 +1,6 @@
 // Recovery: HRV status against its normal band, overnight vitals and what made
 // up the latest Recovery score.
-(function () {
+(() => {
   const { h, svg } = UI;
   const NAMES = { hrv: 'HRV', restingHr: 'Resting heart rate', sleep: 'Time asleep', respiratoryRate: 'Respiratory rate' };
 
@@ -132,4 +132,4 @@
       ]));
     },
   });
-}());
+})();

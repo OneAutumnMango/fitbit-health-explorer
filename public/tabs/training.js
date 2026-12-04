@@ -1,5 +1,5 @@
 // Training: load and its averages, heart rate zones, workouts and fitness.
-(function () {
+(() => {
   const { h } = UI;
   const PAGE = 10;
   const ZONES = [
@@ -170,4 +170,4 @@
       ]));
     },
   });
-}());
+})();

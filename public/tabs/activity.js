@@ -1,6 +1,6 @@
 // Activity: steps, the step heatmap, distance, calories, active against
 // sedentary time, activity intensity and zone minutes.
-(function () {
+(() => {
   const { h, svg } = UI;
   const HEATMAP_MAX = 366;
   const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -127,4 +127,4 @@
       ]));
     },
   });
-}());
+})();

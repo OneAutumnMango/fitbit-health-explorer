@@ -134,7 +134,7 @@ const shrunk = (item, others) => others.some((other) => item.size < other.size *
 function publish(temp, dir, now) {
   const stamp = stampText(now);
   const taken = fs.readdirSync(dir).map((name) => NAME.exec(name))
-    .filter((m) => m && m[0].startsWith(`health-${stamp}`)).map((m) => Number(m[7] || 0));
+    .filter((m) => m?.[0].startsWith(`health-${stamp}`)).map((m) => Number(m[7] || 0));
   for (let n = taken.length ? Math.max(...taken) + 1 : 0; n < 1000; n++) {
     const file = `health-${stamp}${n ? `_${String(n).padStart(3, '0')}` : ''}.db.gz`;
     const full = path.join(dir, file);

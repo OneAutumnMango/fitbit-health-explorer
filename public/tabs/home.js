@@ -1,5 +1,5 @@
 // Home: today's scores, last night, activity, the latest workout and one trend.
-(function () {
+(() => {
   const { h } = UI;
 
   // [value, label, source, unit, colour class]
@@ -229,4 +229,4 @@
       );
     },
   });
-}());
+})();

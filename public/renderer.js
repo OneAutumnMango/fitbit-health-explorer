@@ -1,13 +1,13 @@
 // renderer.js — the app shell: header state, tabs, dialogs, theme and polling.
 // Each tab lives in tabs/<id>.js and registers itself with UI.registerTab.
-(function () {
+(() => {
   const { h } = UI;
   const $ = (id) => document.getElementById(id);
   const api = window.healthAPI;
 
   // Log uncaught errors to the browser console.
   window.addEventListener('error', (e) => console.error('[renderer error]', e.message));
-  window.addEventListener('unhandledrejection', (e) => console.error('[renderer rejection]', e.reason && e.reason.message || e.reason));
+  window.addEventListener('unhandledrejection', (e) => console.error('[renderer rejection]', e.reason?.message || e.reason));
 
   const daysSelect = $('days-select'), refreshBtn = $('refresh-btn');
   const dateInput = $('date-input'), latestBtn = $('date-latest');
@@ -586,4 +586,4 @@
   markTab();
   syncDate(); // a reload may have left a value in the field
   poll(); // scripts are at the end of the body, so the page is there
-}());
+})();

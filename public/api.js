@@ -1,6 +1,6 @@
 // api.js — fetch wrapper for the server's JSON API. Failures come back as
 // { success: false, message } instead of throwing.
-(function () {
+(() => {
   function createApi(fetchFn) {
     async function call(url, options) {
       try { return await (await fetchFn(url, options)).json(); }
@@ -63,4 +63,4 @@
 
   if (typeof module !== 'undefined') module.exports = { createApi };
   else window.healthAPI = createApi(window.fetch.bind(window));
-}());
+})();

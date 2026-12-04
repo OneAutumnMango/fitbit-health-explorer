@@ -7,9 +7,13 @@
   "engines": { "node": ">=22.16" },
   "scripts": {
     "start": "node src/server/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "biome lint"
   },
   "dependencies": {
     "google-auth-library": "^9.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
   }
 }

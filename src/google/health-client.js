@@ -5,7 +5,7 @@ const { localDate } = require('../core/dates');
 const { addDays } = require('../core/baselines');
 const parsers = require('./parsers');
 
-const { civilToISO, isoDate, durationMinutes, num } = parsers;
+const { civilToISO, isoDate, num } = parsers;
 const WEARABLES = 'users/me/dataSourceFamilies/google-wearables';
 const MAX_RETRY_WAIT_S = 60;
 const REQUEST_DEADLINE_MS = 120000;

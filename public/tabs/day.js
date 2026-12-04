@@ -1,5 +1,5 @@
 // Day: one local day's heart rate, steps and wear time.
-(function () {
+(() => {
   const { h, svg } = UI;
   const GAP = 5 * 60000; // no line across longer gaps, as for wear time
   let newest = null; // the latest date with data, as last read
@@ -104,4 +104,4 @@
       root.append(h('div', { class: 'grid charts' }, cards(day, ctx)));
     },
   });
-}());
+})();

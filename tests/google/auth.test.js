@@ -18,7 +18,7 @@ function setup({ credentials = true, token, refresh, options } = {}) {
   }
   const calls = { authUrl: [], getToken: [] };
   class FakeClient {
-    constructor(id, secret, redirectUri) { calls.redirectUri = redirectUri; }
+    constructor(_id, _secret, redirectUri) { calls.redirectUri = redirectUri; }
     generateAuthUrl(opts) { calls.authUrl.push(opts); return 'https://accounts.example/consent'; }
     async getToken(code) {
       calls.getToken.push(code);

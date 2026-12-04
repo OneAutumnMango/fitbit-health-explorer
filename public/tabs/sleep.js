@@ -1,5 +1,5 @@
 // Sleep: last night's timeline, long-term trends, regularity and overnight vitals.
-(function () {
+(() => {
   const { h, svg } = UI;
   const LEVELS = ['AWAKE', 'LIGHT', 'REM', 'DEEP']; // top to bottom
   const NAMES = Object.fromEntries(UI.STAGES.map((s) => [s.type, s.name]));
@@ -250,4 +250,4 @@
       );
     },
   });
-}());
+})();

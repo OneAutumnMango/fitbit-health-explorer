@@ -1,6 +1,6 @@
 // Info: how every stat is calculated, its limits and sources. The text is in
 // info-content.js, so the page needs nothing from Google.
-(function () {
+(() => {
   const { h } = UI;
 
   // Text with each [n] linking to its reference.
@@ -100,4 +100,4 @@
       );
     },
   });
-}());
+})();

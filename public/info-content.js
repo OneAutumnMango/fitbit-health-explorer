@@ -1,7 +1,7 @@
 // info-content.js — how every stat is calculated, its limits and sources. Used
 // by the page (window.INFO_CONTENT) and the tests (module.exports).
 // Bracketed numbers refer to `references`. A field that is not known is omitted.
-(function () {
+(() => {
   const stats = {
     hrvStatus: {
       title: 'HRV status',
@@ -194,4 +194,4 @@
   const content = { stats, references, heartRhythm };
   if (typeof module !== 'undefined') module.exports = content;
   else window.INFO_CONTENT = content;
-}());
+})();

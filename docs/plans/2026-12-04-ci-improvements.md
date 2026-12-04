@@ -14,7 +14,7 @@
 - The browser test must fail on a real front-end error and must not be flaky.
 
 ### Task 1: Fix the truncated HTTP/1.0 export on Node 22
-- [ ] done
+- [x] done
 
 `tests/server/views.test.js:121` ("an HTTP/1.0 export that fails part way ends in a reset, not a clean close") fails on Node 22.16 and 22.23.5 (`undefined == 'ECONNRESET'`) and passes on Node 24. Relevant code: the export handler in `src/server/server.js` (around lines 145-170).
 

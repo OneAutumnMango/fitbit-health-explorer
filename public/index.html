@@ -61,7 +61,7 @@
   <div id="info-modal" class="modal" hidden>
     <div class="modal-backdrop" id="modal-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
-      <button class="modal-close" id="modal-close" aria-label="Close">✕</button>
+      <button type="button" class="modal-close" id="modal-close" aria-label="Close">✕</button>
       <div id="modal-content"></div>
     </div>
   </div>
@@ -69,7 +69,7 @@
   <div id="settings-modal" class="modal" hidden>
     <div class="modal-backdrop" id="settings-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <button class="modal-close" id="settings-close" aria-label="Close">✕</button>
+      <button type="button" class="modal-close" id="settings-close" aria-label="Close">✕</button>
       <h2 id="settings-title">Settings</h2>
       <p>Used by the scores. Saving recalculates your history.</p>
       <form id="settings-form" class="settings-form">
@@ -123,7 +123,7 @@
   <div id="export-modal" class="modal" hidden>
     <div class="modal-backdrop" id="export-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-title">
-      <button class="modal-close" id="export-close" aria-label="Close">✕</button>
+      <button type="button" class="modal-close" id="export-close" aria-label="Close">✕</button>
       <h2 id="export-title">Export</h2>
       <p>Downloads the data stored on this server. Leave a date empty for no limit.</p>
       <form id="export-form" class="settings-form">
@@ -170,8 +170,9 @@
   <div id="connect-modal" class="modal" hidden>
     <div class="modal-backdrop" id="connect-backdrop"></div>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="connect-title">
-      <button class="modal-close" id="connect-close" aria-label="Close">✕</button>
+      <button type="button" class="modal-close" id="connect-close" aria-label="Close">✕</button>
       <h2 id="connect-title">Connect with Google</h2>
+      <!-- biome-ignore lint/a11y/useValidAnchor: the sign-in address is set by renderer.js -->
       <p><a id="connect-link" target="_blank" rel="noopener">Open the Google sign-in page</a></p>
       <p>If the page you land on after signing in does not load, copy its address and paste it here.</p>
       <form id="connect-form" class="connect-form">

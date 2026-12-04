@@ -1,6 +1,6 @@
 // Heart rhythm: ECG recordings and irregular rhythm notifications, exactly as
 // the device reported them. Nothing here interprets them.
-(function () {
+(() => {
   const { h, svg } = UI;
   const PX_PER_SECOND = 100;
   const HEIGHT = 240, TOP = 8, BOTTOM = 36;
@@ -140,4 +140,4 @@
       root.append(h('div', { class: 'grid charts' }, [...ecgCards(ecg, shown, ctx), irnCard(irn)]));
     },
   });
-}());
+})();

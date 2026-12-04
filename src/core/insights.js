@@ -43,7 +43,7 @@ function buildDashboardFromStore(store, days, { date, timeZone } = {}) {
 
   const simple = (key, unit) => {
     const series = newest
-      .filter((r) => typeof r[key] === 'number' && isFinite(r[key]))
+      .filter((r) => typeof r[key] === 'number' && Number.isFinite(r[key]))
       .map((r) => ({ date: r.date, value: r[key], device }));
     return { unit, latest: series[0] || null, series };
   };

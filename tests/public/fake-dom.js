@@ -52,7 +52,10 @@ class El {
     return this.children.flatMap((c) => [...(c.matches(selector) ? [c] : []), ...c.querySelectorAll(selector)]);
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  addEventListener(type, fn) {
+    this.listeners[type] ||= [];
+    this.listeners[type].push(fn);
+  }
   fire(type, event = {}) {
     return Promise.all((this.listeners[type] || []).map((fn) => fn({ preventDefault() {}, target: this, ...event })));
   }
