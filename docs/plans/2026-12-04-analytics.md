@@ -118,10 +118,10 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Failing tests**: `circularMean([1410, 30]) === 0`; `circularSd([1410, 30])` ≈ 42.43; `clockGap(1430, 20) === 30`; `clockMinutes('2026-03-29T01:30:00Z','Europe/London') === 150`; `weekday('2026-12-04') === 5`; empty and opposite inputs (`[0, 720]`) → mean null.
-- [ ] **Step 2:** `NT tests/core/clock.test.js` → FAIL.
-- [ ] **Step 3: Implement** the signatures (vector mean; null when the resultant length is below 1e-6).
-- [ ] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: add circular clock statistics"`
+- [x] **Step 1: Failing tests**: `circularMean([1410, 30]) === 0`; `circularSd([1410, 30])` ≈ 42.43; `clockGap(1430, 20) === 30`; `clockMinutes('2026-03-29T01:30:00Z','Europe/London') === 150`; `weekday('2026-12-04') === 5`; empty and opposite inputs (`[0, 720]`) → mean null.
+- [x] **Step 2:** `NT tests/core/clock.test.js` → FAIL.
+- [x] **Step 3: Implement** the signatures (vector mean; null when the resultant length is below 1e-6).
+- [x] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: add circular clock statistics"`
 
 ### Task 6: Sleep timing calculations
 
