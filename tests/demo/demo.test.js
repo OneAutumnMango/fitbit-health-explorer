@@ -30,9 +30,9 @@ function seeded(t, now = NOW, timeZone = 'Europe/London') {
 }
 
 test('seedDemo fills every table but irn with 90 days ending today', (t) => {
-  const started = Date.now();
+  const started = performance.now();
   const store = seeded(t);
-  assert.ok(Date.now() - started < 15000, 'seeding takes too long');
+  assert.ok(performance.now() - started < 15000, 'seeding takes too long');
   for (const table of TABLES) {
     const n = store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     if (table === 'irn') assert.equal(n, 0, table);

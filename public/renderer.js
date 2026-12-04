@@ -69,9 +69,12 @@
   // A pick from the calendar counts at once; typing waits for Enter or leaving
   // the field, so that a date is not cut short.
   let typing = false;
+  // Keys that change the value. Others, such as the one opening the calendar, do not.
+  const editsValue = (e) => /^([0-9]|Backspace|Delete|PageUp|PageDown|Home|End)$/.test(e.key)
+    || (e.key.startsWith('Arrow') && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey));
   dateInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') commitDate();
-    else typing = true;
+    else if (editsValue(e)) typing = true;
   });
   dateInput.addEventListener('pointerdown', () => { typing = false; });
   dateInput.addEventListener('change', () => { if (!typing || document.activeElement !== dateInput) commitDate(); });
@@ -247,7 +250,8 @@
     const live = connected && !needsReconnect;
     $('status-dot').className = 'status-dot' + (live ? ' connected' : '');
     setText('status-text', live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected');
-    dateInput.setAttribute('max', UI.localToday()); // moves on at midnight
+    const today = UI.localToday(); // moves on at midnight
+    if (dateInput.getAttribute('max') !== today) dateInput.setAttribute('max', today);
     const demo = !!status.demo; // nothing there to connect, sync or back up
     loginBtn.hidden = demo || live;
     logoutBtn.hidden = demo || !connected;

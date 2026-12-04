@@ -98,10 +98,17 @@ function cachedScores(store, days, asOf) {
   };
 }
 
-// The newest stored day (up to `asOf`) against the days before it.
+// The newest day (up to `asOf`) with steps, sleep or resting heart rate against
+// the days before it, or null if there is none. A date whose stored sleep sessions
+// are all naps holds nap minutes as its sleep, so it counts as without sleep.
 function cachedCompare(store, asOf) {
-  const all = store.getMetricsRange(undefined, asOf);
-  return compare(all, all.at(-1).date, store.getSettings().sleepNeedBaseMinutes);
+  const sessions = store.getSleepSessions(undefined, asOf);
+  const napOnly = new Set(sessions.map((s) => s.date));
+  for (const s of sessions) if (!s.nap) napOnly.delete(s.date);
+  const records = store.getMetricsRange(undefined, asOf)
+    .map((r) => (napOnly.has(r.date) ? { ...r, sleepAsleepMin: null } : r));
+  const newest = records.findLast((r) => [r.steps, r.sleepAsleepMin, r.restingHr].some(Number.isFinite));
+  return newest ? compare(records, newest.date, store.getSettings().sleepNeedBaseMinutes) : null;
 }
 
 // Assemble the full insights payload purely from the local store (no network).

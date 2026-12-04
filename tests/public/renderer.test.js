@@ -358,3 +358,39 @@ test('without demo mode there is no demo banner and the buttons show', async (t)
   assert.doesNotMatch($('banners').textContent, /Demo mode/);
   for (const id of ['logout-btn', 'refresh-btn', 'backup-now', 'backup-download']) assert.equal($(id).hidden, false, id);
 });
+
+test('only keys that edit the value hold back a pick', async (t) => {
+  const { $, state } = await shell(t);
+  const input = $('date-input');
+  let day = 1;
+  const pickAfter = async (event) => {
+    await input.fire('pointerdown');
+    input.focus();
+    await input.fire('keydown', event);
+    const value = `2026-06-${String(day++).padStart(2, '0')}`;
+    input.value = value;
+    await input.fire('change');
+    await settle();
+    return state.loads.at(-1) === value;
+  };
+  for (const event of [{ key: ' ' }, { key: 'Tab' }, { key: 'Escape' }, { key: 'Shift' },
+    { key: 'ArrowDown', altKey: true }, { key: 'ArrowUp', ctrlKey: true }, { key: 'ArrowLeft', metaKey: true },
+    { key: 'ArrowRight', shiftKey: true }]) {
+    assert.equal(await pickAfter(event), true, JSON.stringify(event));
+  }
+  for (const key of ['0', '9', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'PageUp', 'PageDown', 'Home', 'End']) {
+    assert.equal(await pickAfter({ key }), false, key);
+  }
+});
+
+test('the latest pickable day is rewritten only when it changes', async (t) => {
+  const { $, poll } = await shell(t);
+  const input = $('date-input');
+  const written = t.mock.method(input, 'setAttribute');
+  await poll();
+  assert.equal(written.mock.callCount(), 0);
+  input.removeAttribute('max');
+  await poll();
+  assert.equal(written.mock.callCount(), 1);
+});

@@ -18,8 +18,8 @@
     load: (api, { days, date }) => UI.ok(api.getBody({ days, date })),
     render(root, { weight, height, bmi, bodyFat }, ctx) {
       if (!weight.length && !bodyFat.length) {
-        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No weight recorded in this range',
-          'Weight you log in the Fitbit app or with a connected scale appears here, with BMI if your height is known.'
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No weight or body fat recorded in this range',
+          'Weight you log in the Fitbit app or with a connected scale appears here, with BMI if your height is known. Recorded body fat appears here too.'
             + (height ? ` Height on record: ${UI.fmtNum(height)} cm.` : ''),
           { big: true, icon: '⚖' }));
         return;

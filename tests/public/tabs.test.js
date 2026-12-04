@@ -551,7 +551,7 @@ test('body fat shows the newest value first, and a zero as zero', (t) => {
 
 test('body with neither weight nor body fat keeps the big empty state', (t) => {
   const doc = renderBody(t, {});
-  assert.match(doc.body.textContent, /No weight recorded in this range/);
+  assert.match(doc.body.textContent, /No weight or body fat recorded in this range/);
   assert.equal(cardOf(doc, 'Body fat'), undefined);
 });
 
@@ -615,4 +615,12 @@ test('home marks steps "so far" only when the compared day is today in local tim
 
 test('home without a comparison has no section for it', (t) => {
   assert.doesNotMatch(renderHome(t, null).body.textContent, new RegExp(COMPARED));
+});
+
+test('the empty Body tab mentions body fat too', (t) => {
+  const doc = install(t);
+  load('tabs/body.js');
+  UI.getTab('body').render(doc.body, EMPTY.body, dated());
+  assert.match(doc.body.textContent, /No weight or body fat recorded in this range/);
+  assert.match(doc.body.textContent, /body fat appears here/i);
 });

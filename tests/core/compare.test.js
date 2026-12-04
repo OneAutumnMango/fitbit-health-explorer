@@ -123,3 +123,40 @@ test('the insights have a null compare without a dashboard', (t) => {
   assert.equal(insights.dashboard, null);
   assert.equal(insights.compare, null);
 });
+
+// A stored sleep session ending `n` days before DATE.
+const session = (n, hour, nap) => ({
+  start: `${addDays(DATE, -n)}T${hour}:00:00Z`, end: `${addDays(DATE, -n)}T${hour}:40:00Z`, nap,
+});
+
+test('a date with only naps has no sleep in the comparison, as the day or in the window', (t) => {
+  const store = freshStore(t);
+  for (let i = 0; i < 6; i++) store.upsertDailyMetric(addDays(DATE, -i), { steps: 1000, sleepAsleepMin: 420 });
+  for (const i of [0, 1]) store.upsertDailyMetric(addDays(DATE, -i), { sleepAsleepMin: 35 });
+  store.upsertSleepSessions([
+    session(0, '14', true), session(1, '14', true),
+    session(2, '03', false), session(2, '14', true), // a night and a nap: still a night
+  ], 'UTC');
+  const { compare: result } = getCachedInsights(store, { timeZone: 'UTC' });
+  assert.deepEqual(result.sleep, { current: null, average: 420, difference: null, count: 4 });
+  assert.equal(result.steps.current, 1000);
+  assert.equal(result.headline, null);
+});
+
+test('the compared day is the newest with steps, sleep or resting heart rate', (t) => {
+  for (const fields of [{ steps: 0 }, { sleepAsleepMin: 400 }, { restingHr: 60 }]) {
+    const store = freshStore(t);
+    store.upsertDailyMetric(addDays(DATE, -2), fields);
+    store.upsertDailyMetric(addDays(DATE, -1), { bodyFatPct: 20 });
+    store.upsertDailyMetric(DATE, { vo2MaxDevice: 40 });
+    for (const date of [undefined, DATE]) {
+      assert.equal(getCachedInsights(store, { date, timeZone: 'UTC' }).compare.date, addDays(DATE, -2));
+    }
+  }
+});
+
+test('without steps, sleep or resting heart rate there is nothing to compare', (t) => {
+  const store = freshStore(t);
+  store.upsertDailyMetric(DATE, { bodyFatPct: 20 });
+  assert.equal(getCachedInsights(store).compare, null);
+});
