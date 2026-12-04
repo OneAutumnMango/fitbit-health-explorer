@@ -208,10 +208,10 @@ Rules: `D` is the newest date ≤ `end` with `restingHr`; null if none or `D < a
 
 Rules: trend metrics are `steps, asleepMin, restingHr, hrv, azm, load, weight`; weekday metrics are all row fields but `weight`. A week needs 3 values, a month 5, a weekday 4, else null with the count. When `date === today`, `steps, azm, load` are ignored. `bedtime`/`wake` are clock minutes from the main sleep and use `circularMean`. `monthChange` compares the month of `end` with the one before. `asleepMin` comes from `nightsOf`, so nap-only dates have none.
 
-- [ ] **Step 1: Failing tests** for each rule above (2 values → null, count 2; 3 → mean; bedtimes `1410, 1410, 30, 30` → 0; a Saturday-ending night lands on weekday 6; today's steps excluded but today's restingHr kept; a past `date` reads nothing later; empty store → 200 with `end: null` and empty lists; bad `date` → 400).
-- [ ] **Step 2:** `NT tests/core/long-term.test.js tests/server tests/public/api.test.js` → FAIL.
-- [ ] **Step 3: Implement.** Weeks are ISO weeks (Monday start). `sleepScore` is `scores.sleep`, `weight` the day's last weighing.
-- [ ] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute long-term and weekday averages"`
+- [x] **Step 1: Failing tests** for each rule above (2 values → null, count 2; 3 → mean; bedtimes `1410, 1410, 30, 30` → 0; a Saturday-ending night lands on weekday 6; today's steps excluded but today's restingHr kept; a past `date` reads nothing later; empty store → 200 with `end: null` and empty lists; bad `date` → 400).
+- [x] **Step 2:** `NT tests/core/long-term.test.js tests/server tests/public/api.test.js` → FAIL.
+- [x] **Step 3: Implement.** Weeks are ISO weeks (Monday start). `sleepScore` is `scores.sleep`, `weight` the day's last weighing.
+- [x] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute long-term and weekday averages"`
 
 ### Task 11: Trends tab
 
