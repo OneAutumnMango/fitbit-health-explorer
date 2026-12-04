@@ -155,11 +155,11 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 
 **Security flag:** `none`
 
-- [ ] **Step 1: Failing tests**: `timing` ignores the range selector (`days: 7` gives the same) and respects `date`; cards `Social jetlag`, `Bedtime and wake spread`, `Sleep debt` show values with an info button; under minimum they say e.g. `Needs 3 more free nights`; with no free or no work days: `Needs both work days and free days. Set them in Settings.`
-- [ ] **Step 2:** `NT tests/core/queries.test.js tests/public` → FAIL.
-- [ ] **Step 3: Implement.** Labels and limits as in spec §2; references added to `info-content.js` from the spec's [A] (n 23), [B] (n 24), [C] (n 25), noting "abstract only" for [B], [C] and "review" for [A].
-- [ ] **Step 4:** `NT` and `npm run test:e2e` → PASS (demo must leave none of the three empty).
-- [ ] **Step 5:** `git commit -m "feat: show sleep timing on the Sleep tab"`
+- [x] **Step 1: Failing tests**: `timing` ignores the range selector (`days: 7` gives the same) and respects `date`; cards `Social jetlag`, `Bedtime and wake spread`, `Sleep debt` show values with an info button; under minimum they say e.g. `Needs 3 more free nights`; with no free or no work days: `Needs both work days and free days. Set them in Settings.`
+- [x] **Step 2:** `NT tests/core/queries.test.js tests/public` → FAIL.
+- [x] **Step 3: Implement.** Labels and limits as in spec §2; references added to `info-content.js` from the spec's [A] (n 23), [B] (n 24), [C] (n 25), noting "abstract only" for [B], [C] and "review" for [A].
+- [x] **Step 4:** `NT` and `npm run test:e2e` → PASS (demo must leave none of the three empty).
+- [x] **Step 5:** `git commit -m "feat: show sleep timing on the Sleep tab"`
 
 ### Task 8: Vitals watch calculation
 
