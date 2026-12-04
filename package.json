@@ -4,7 +4,7 @@
   "description": "Free, open-source WHOOP/Bevel alternative — a self-hosted Fitbit health dashboard with recovery, sleep, load & fitness age scores via Google Health API",
   "keywords": ["fitbit", "whoop", "bevel", "health-dashboard", "google-health-api", "recovery-score", "sleep-tracking", "hrv", "training-load", "fitness-age", "self-hosted", "quantified-self", "wearable", "fitbit-charge-6", "pixel-watch"],
   "main": "src/server/server.js",
-  "engines": { "node": ">=22.13" },
+  "engines": { "node": ">=22.16" },
   "scripts": {
     "start": "node src/server/server.js",
     "test": "node --test"

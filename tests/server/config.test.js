@@ -51,3 +51,17 @@ test('a missing Host is no host; a bad ALLOWED_HOSTS entry is rejected', () => {
   assert.equal(hostName(''), null);
   assert.throws(() => loadConfig({ ALLOWED_HOSTS: 'http://nas.local' }), /ALLOWED_HOSTS/);
 });
+test('backup settings have defaults', () => {
+  assert.deepEqual(loadConfig({ BACKUP_ENABLED: '', BACKUP_TIME: '', BACKUP_DIR: '' }).backup,
+    { enabled: true, time: '03:00', keep: 3, keepWeekly: 4, dir: null });
+  assert.deepEqual(loadConfig({ BACKUP_ENABLED: 'False', BACKUP_TIME: '23:59', BACKUP_KEEP: '7', BACKUP_KEEP_WEEKLY: '0', BACKUP_DIR: '/b' }).backup,
+    { enabled: false, time: '23:59', keep: 7, keepWeekly: 0, dir: '/b' });
+});
+test('invalid backup settings fail startup', () => {
+  for (const [name, values] of Object.entries({
+    BACKUP_ENABLED: ['yes', '0'], BACKUP_TIME: ['3:00', '24:00', '03:60', '0300'],
+    BACKUP_KEEP: ['0', '-1', '1.5', 'x'], BACKUP_KEEP_WEEKLY: ['-1', '1.5', 'x'],
+  })) {
+    for (const value of values) assert.throws(() => loadConfig({ [name]: value }), new RegExp(name), `${name}=${value}`);
+  }
+});

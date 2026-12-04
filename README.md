@@ -187,7 +187,7 @@ The choice is saved in your browser.
 | `scripts/probe.js` | Records Google response shapes, personal values replaced |
 | `tests/` | Unit tests, in matching folders |
 
-Tests need Node 22.13 or newer, so run them in Docker:
+Tests need Node 22.16 or newer, so run them in Docker:
 
 ```bash
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24-slim sh -c "npm install && npm test"

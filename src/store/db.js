@@ -347,6 +347,12 @@ class DataStore {
   }
 
   // ---- maintenance ----
+  // Whether any health data is stored; settings and sync state do not count.
+  hasData() {
+    return TABLES.filter((table) => table !== 'settings' && table !== 'scores')
+      .some((table) => this.db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
+  }
+
   exportAll() {
     const byDate = (rows) => Object.fromEntries(rows.map((r) => [r.date, r]));
     return {

@@ -57,6 +57,22 @@ function parseDate(value) {
   return value;
 }
 
+function parseBackup(env) {
+  const enabled = (env.BACKUP_ENABLED || 'true').toLowerCase();
+  if (enabled !== 'true' && enabled !== 'false') throw new Error('BACKUP_ENABLED must be true or false');
+  const time = env.BACKUP_TIME || '03:00';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error(`BACKUP_TIME must be a time as HH:MM: ${time}`);
+  const count = (name, fallback, min) => {
+    const text = env[name] || String(fallback);
+    if (!/^\d+$/.test(text) || Number(text) < min) throw new Error(`${name} must be a whole number, ${min} or more: ${text}`);
+    return Number(text);
+  };
+  return {
+    enabled: enabled === 'true', time, keep: count('BACKUP_KEEP', 3, 1), keepWeekly: count('BACKUP_KEEP_WEEKLY', 4, 0),
+    dir: env.BACKUP_DIR || null, // null => backups/ in the data folder
+  };
+}
+
 // The OAuth client, if both variables are set; otherwise credentials.json is used.
 function parseGoogleClient(env) {
   const client_id = env.GOOGLE_CLIENT_ID?.trim();
@@ -77,6 +93,7 @@ function loadConfig(env = process.env) {
       ...(env.OAUTH_REDIRECT_URI ? [parseRedirect(redirectUri).hostname] : [])]),
     timeZone: parseTimeZone(env.TZ),
     backfillStart: parseDate(env.BACKFILL_START),
+    backup: parseBackup(env),
   };
 }
 
