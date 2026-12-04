@@ -477,10 +477,12 @@ test('an install with no fetched daily history queues nothing', async () => {
 });
 
 test('a cursor of today is refetched', async () => {
-  const s = upgraded(complete({ daily: { cursor: '2026-06-22' } }));
-  await step(s, fakeHealth(), { startDate: '2026-06-22' });
-  // One chunk was the whole pass.
-  assert.deepEqual(cursors(s).missed.vo2Max ?? cursors(s).missed.bodyFat, queued('2026-06-22'));
+  // hr has not started, so it goes first and the queue is left as it was made.
+  const s = upgraded(complete({ daily: { cursor: '2026-06-22' }, hr: undefined }));
+  const h = fakeHealth();
+  await step(s, h, { startDate: '2026-06-22' });
+  assert.deepEqual(h.calls.map((c) => c[0]), ['heartRate']);
+  assert.deepEqual(cursors(s).missed, Object.fromEntries(REFETCHED.map((n) => [n, queued('2026-06-22')])));
 });
 
 test('the refetch is queued even if the first step fails, and only once', async () => {
@@ -613,4 +615,62 @@ test('another Google account drops the refetch and none is queued for it', async
     assert.equal(cursors(s).missed, undefined);
     assert.equal(cursors(s).daily.cursor, '2026-05-24');
   }
+});
+
+// A client whose dashboard refuses the metrics listed in `refusing`.
+function refusingHealth(...names) {
+  const health = fakeHealth();
+  health.refusing = new Set(names);
+  const get = health.getDashboard;
+  health.getDashboard = async (args) => {
+    const dash = await get(args);
+    const error = { error: 'refused', status: 403 };
+    if (health.refusing.has('spo2')) dash.recovery.spo2 = error;
+    if (health.refusing.has('sleep')) dash.sleep = error;
+    return dash;
+  };
+  return health;
+}
+const wholeRange = { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' };
+
+test('sleep or SpO2 refused while hrv is retried is remembered, reported and retried', async () => {
+  for (const names of [['sleep'], ['spo2'], ['sleep', 'spo2']]) {
+    // The one-time refetch, and an ordinary retry of a refused hrv.
+    for (const hrv of [undefined, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-21' }]) {
+      const s = upgraded(complete(hrv && { missed: { hrv } }));
+      if (hrv) s.setSyncState({ fieldsVersion: 1 });
+      const h = refusingHealth(...names);
+      await drain(s, h); // ends although the refusal persists
+      assert.deepEqual(cursors(s).missed, Object.fromEntries(names.map((n) => [n, wholeRange])));
+      assert.deepEqual(progress(s).refused.sort(), names);
+
+      await drain(s, h, nextDay); // still refused: ends again
+      assert.deepEqual(progress(s).refused.sort(), names);
+
+      h.refusing.clear();
+      await drain(s, h, { now: new Date('2026-06-24T12:00:00Z') });
+      assert.deepEqual(cursors(s).missed, {});
+      assert.equal(progress(s).refused, undefined);
+    }
+  }
+});
+
+test('a sleep or SpO2 pass that covers the chunk is not reset by the hrv retry', async () => {
+  const pass = {
+    from: '2026-04-01', to: '2026-06-23', at: '2026-05-24',
+    left: { from: '2026-05-24', to: '2026-06-23' }, tried: '2026-06-22',
+  };
+  const s = upgraded(complete({ missed: { sleep: pass, spo2: pass, hrv: queued('2026-04-01') } }));
+  s.setSyncState({ fieldsVersion: 1 });
+  await drain(s, refusingHealth('sleep', 'spo2'));
+  assert.deepEqual(cursors(s).missed, { sleep: pass, spo2: pass });
+});
+
+test('a sleep range that does not cover the hrv chunk is widened to hold it', async () => {
+  const s = upgraded(complete({
+    missed: { sleep: { from: '2026-03-01', to: '2026-04-15', tried: '2026-06-22' }, hrv: queued('2026-04-01') },
+  }));
+  s.setSyncState({ fieldsVersion: 1 });
+  await step(s, refusingHealth('sleep'));
+  assert.deepEqual(cursors(s).missed.sleep, { from: '2026-03-01', to: '2026-06-23', tried: '2026-06-22' });
 });

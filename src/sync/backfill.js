@@ -139,6 +139,17 @@ function remember(store, names, { from, to, today }) {
   }
 }
 
+// Retrying `hrv` asks for the whole dashboard, so what it refuses of these is
+// remembered too, unless a range already missed holds the chunk: that pass is
+// left as it is.
+function rememberAlongside(store, results, { from, to, today }) {
+  const names = ['spo2', 'sleep'].filter((name) => {
+    const old = missedTypes(store)[name];
+    return results[name]?.error && !(old && old.from <= from && old.to >= to);
+  });
+  remember(store, names, { from, to, today });
+}
+
 const recentlyFailed = (entry, now) => !!entry.failed && now - Date.parse(entry.failed) < DEFER_MS;
 
 // A missed type to ask for again: not yet tried today.
@@ -183,7 +194,11 @@ async function retryMissed(context, [name, entry]) {
   try {
     if (Object.hasOwn(EXTRAS, name)) {
       ({ refused } = await extra(name, { ...range, fetchers: context.health.createFetchers(context.accessToken) }));
-    } else refused = !!(await dashboard(range))[name]?.error;
+    } else {
+      const results = await dashboard(range);
+      refused = !!results[name]?.error;
+      if (name === 'hrv') rememberAlongside(store, results, { from, to: at, today });
+    }
   } catch (error) {
     saveMissed(store, name, { ...entry, failed: now.toISOString() });
     throw error;
