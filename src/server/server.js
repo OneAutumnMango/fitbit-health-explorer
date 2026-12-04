@@ -37,6 +37,9 @@ const NO_BACKUPS = { list: () => [], newest: () => null, warning: () => null, er
 const numberIn = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...values) => (v) => v === null || values.includes(v);
 const orNull = (check) => (v) => v === null || check(v);
+// Days of the week, 0 (Sunday) to 6, each at most once.
+const weekdays = (v) => Array.isArray(v) && new Set(v).size === v.length
+  && v.every((day) => Number.isInteger(day) && day >= 0 && day <= 6);
 const SETTINGS = {
   sex: oneOf('male', 'female'),
   waistCm: orNull(numberIn(40, 200)),
@@ -45,6 +48,7 @@ const SETTINGS = {
   paIntensity: oneOf(0, 5, 10),
   maxHeartRate: orNull(numberIn(100, 230)),
   sleepNeedBaseMinutes: numberIn(240, 720),
+  workDays: weekdays,
 };
 const baseHeaders = (type) => ({
   'Content-Type': `${type}; charset=utf-8`,

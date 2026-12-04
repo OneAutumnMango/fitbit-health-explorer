@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
   paIntensity: null,
   maxHeartRate: null, // null => derive from age
   sleepNeedBaseMinutes: 480,
+  workDays: [1, 2, 3, 4, 5], // 0 Sunday … 6 Saturday
   scoreWeights: {
     recovery: { hrv: 0.5, restingHr: 0.25, sleep: 0.15, respiratoryRate: 0.1 },
   },

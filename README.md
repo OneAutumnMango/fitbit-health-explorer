@@ -129,7 +129,7 @@ without Compose.
 Instead of the two Google variables, you can save the client's downloaded JSON as
 `data/credentials.json`. If both are present, the variables win.
 
-Personal settings (sex, waist, activity answers, maximum heart rate, sleep need) are set
+Personal settings (sex, waist, activity answers, maximum heart rate, sleep need, work days) are set
 on the **Settings** screen, not here.
 
 ### Access from other devices

@@ -12,7 +12,8 @@ const IDS = ['tab-list', 'view', 'notice', 'main', 'days-select', 'refresh-btn',
   'date-input', 'date-latest',
   'backup-state', 'backup-now', 'backup-download', 'backup-message',
   'settings-message', 'settings-save', 'maxhr-hint', 'set-sex', 'set-waist', 'set-frequency', 'set-duration',
-  'set-intensity', 'set-maxhr', 'set-sleep'];
+  'set-intensity', 'set-maxhr', 'set-sleep',
+  ...[0, 1, 2, 3, 4, 5, 6].map((day) => `set-day-${day}`)];
 
 // The shell showing one stub tab. `state` steers the next load and sync time.
 async function shell(t, api = {}) {
@@ -340,6 +341,42 @@ test('the score dialog asks for the shown date; settings does not', async (t) =>
   await $('settings-btn').click();
   await settle();
   assert.deepEqual(asked, [{ days: 1, date: null }, { days: 1, date: '2026-06-07' }, { days: 1, date: null }]);
+});
+
+test('the settings dialog groups its fields, with work days Monday first', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../public/index.html'), 'utf8');
+  const form = /<form id="settings-form"[\s\S]*?<\/form>/.exec(html)[0];
+  const ids = (text) => [...text.matchAll(/id="set-([\w-]+)"/g)].map((m) => m[1]);
+  const groups = form.split(/<fieldset class="group">/).slice(1)
+    .map((part) => [/<legend>([^<]+)<\/legend>/.exec(part)[1], ids(part)]);
+  assert.deepEqual(groups, [
+    ['About you', ['sex', 'waist', 'maxhr']],
+    ['Activity', ['frequency', 'duration', 'intensity']],
+    ['Sleep and schedule', ['sleep', ...[1, 2, 3, 4, 5, 6, 0].map((day) => `day-${day}`)]],
+  ]);
+  assert.equal([...form.matchAll(/<input id="set-day-\d" type="checkbox"/g)].length, 7);
+  assert.match(html, /<p>Used by the scores and sleep timing\. Saving recalculates your history\.<\/p>/);
+});
+
+test('work day boxes show the setting and are saved as a sorted array', async (t) => {
+  const patches = [];
+  const { $ } = await shell(t, {
+    getSettings: async () => ({ workDays: [6, 0, 2] }),
+    saveSettings: async (patch) => { patches.push(patch); return {}; },
+  });
+  const boxes = [0, 1, 2, 3, 4, 5, 6].map((day) => $(`set-day-${day}`));
+  await $('settings-btn').click();
+  await settle();
+  assert.deepEqual(boxes.map((box) => box.checked), [true, false, true, false, false, false, true]);
+  boxes[0].checked = false;
+  boxes[1].checked = true;
+  await $('settings-form').fire('submit');
+  assert.deepEqual(patches[0].workDays, [1, 2, 6]);
+  await $('settings-btn').click();
+  await settle();
+  for (const box of boxes) box.checked = false;
+  await $('settings-form').fire('submit');
+  assert.deepEqual(patches[1].workDays, []);
 });
 
 const DEMO_HIDDEN = ['login-btn', 'logout-btn', 'refresh-btn', 'backup-now', 'backup-download'];

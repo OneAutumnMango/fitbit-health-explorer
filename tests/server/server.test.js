@@ -163,7 +163,7 @@ test('status reports backfill and the tracker', async (t) => {
 
 const DEFAULTS = {
   sex: null, waistCm: null, paFrequency: null, paDuration: null, paIntensity: null,
-  maxHeartRate: null, sleepNeedBaseMinutes: 480,
+  maxHeartRate: null, sleepNeedBaseMinutes: 480, workDays: [1, 2, 3, 4, 5],
 };
 const putter = (req) => (body, type = 'application/json') =>
   req('/api/settings', { method: 'PUT', headers: type ? { 'Content-Type': type } : {}, body });
@@ -173,7 +173,7 @@ test('settings are read, saved and rescore everything', async (t) => {
   const put = putter(req);
   store.upsertDailyMetric('2026-06-22', { restingHr: 60, sleepAsleepMin: 400 });
   assert.deepEqual((await req('/api/settings')).json(), DEFAULTS);
-  const patch = { sex: 'female', waistCm: 80, paFrequency: 0, paDuration: 1, paIntensity: 10, maxHeartRate: 190, sleepNeedBaseMinutes: 400 };
+  const patch = { sex: 'female', waistCm: 80, paFrequency: 0, paDuration: 1, paIntensity: 10, maxHeartRate: 190, sleepNeedBaseMinutes: 400, workDays: [0, 6] };
   const r = await put(JSON.stringify(patch));
   assert.equal(r.status, 200);
   assert.deepEqual(r.json(), patch);
@@ -199,6 +199,21 @@ test('bad settings are rejected and nothing is saved', async (t) => {
   assert.equal((await put(JSON.stringify({ sex: 'x'.repeat(11000) }))).status, 413);
   assert.deepEqual((await req('/api/settings')).json(), DEFAULTS);
   assert.equal(store.getSetting('profile'), undefined);
+});
+
+test('work days are saved, none included, and bad ones change nothing', async (t) => {
+  const { req } = await start(t);
+  const put = putter(req);
+  const saved = async () => (await req('/api/settings')).json().workDays;
+  assert.deepEqual(await saved(), [1, 2, 3, 4, 5]);
+  for (const workDays of [[], [0, 6]]) {
+    assert.equal((await put(JSON.stringify({ workDays }))).status, 200);
+    assert.deepEqual(await saved(), workDays);
+  }
+  for (const workDays of [[7], [-1], [1, 1], [1.5], ['1'], '1', null]) {
+    assert.equal((await put(JSON.stringify({ workDays }))).status, 400, JSON.stringify(workDays));
+    assert.deepEqual(await saved(), [0, 6]);
+  }
 });
 
 test('a settings body that is not an object is refused without rescoring', async (t) => {

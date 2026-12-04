@@ -499,6 +499,7 @@
     'set-sex': 'sex', 'set-waist': 'waistCm', 'set-frequency': 'paFrequency', 'set-duration': 'paDuration',
     'set-intensity': 'paIntensity', 'set-maxhr': 'maxHeartRate', 'set-sleep': 'sleepNeedBaseMinutes',
   };
+  const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]; // Sunday is 0; box ids are set-day-<n>
   let settingsLoaded = false;
 
   async function openSettings() {
@@ -515,6 +516,7 @@
       : `Leave empty to use the age-derived value: ${Math.round(208 - 0.7 * age)} bpm.`;
     if (res.success === false) { $('settings-message').textContent = res.message; return; }
     for (const [id, key] of Object.entries(SETTING_FIELDS)) $(id).value = res[key] ?? '';
+    for (const day of WEEKDAYS) $(`set-day-${day}`).checked = !!res.workDays?.includes(day);
     settingsLoaded = true;
     $('settings-save').disabled = false;
   }
@@ -523,7 +525,7 @@
   $('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!settingsLoaded) return;
-    const patch = {};
+    const patch = { workDays: WEEKDAYS.filter((day) => $(`set-day-${day}`).checked) };
     for (const [id, key] of Object.entries(SETTING_FIELDS)) {
       const raw = $(id).value;
       if (key === 'sex') patch[key] = raw || null;

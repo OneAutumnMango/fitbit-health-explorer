@@ -71,49 +71,70 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <button type="button" class="modal-close" id="settings-close" aria-label="Close">✕</button>
       <h2 id="settings-title">Settings</h2>
-      <p>Used by the scores. Saving recalculates your history.</p>
+      <p>Used by the scores and sleep timing. Saving recalculates your history.</p>
       <form id="settings-form" class="settings-form">
-        <label>Sex (used by the load and fitness equations)
-          <select id="set-sex">
-            <option value="">Not set</option>
-            <option value="female">Female</option>
-            <option value="male">Male</option>
-          </select>
-        </label>
-        <label>Waist (cm, 40–200)
-          <input id="set-waist" type="number" min="40" max="200" step="any" />
-        </label>
-        <label>How often do you exercise?
-          <select id="set-frequency">
-            <option value="">Not set</option>
-            <option value="0">Almost never or less than once a week</option>
-            <option value="1">Once a week</option>
-            <option value="2">2-3 times a week</option>
-            <option value="3">Almost every day</option>
-          </select>
-        </label>
-        <label>How long is your workout each time?
-          <select id="set-duration">
-            <option value="">Not set</option>
-            <option value="1">Under 30 minutes</option>
-            <option value="1.5">30 minutes or more</option>
-          </select>
-        </label>
-        <label>How hard do you exercise?
-          <select id="set-intensity">
-            <option value="">Not set</option>
-            <option value="0">I take it easy without breathing hard or sweating</option>
-            <option value="5">Little hard breathing and sweating</option>
-            <option value="10">I go all out</option>
-          </select>
-        </label>
-        <label>Max heart rate (bpm, 100–230)
-          <input id="set-maxhr" type="number" min="100" max="230" step="any" />
-          <span class="hint" id="maxhr-hint"></span>
-        </label>
-        <label>Sleep need (minutes, 240–720)
-          <input id="set-sleep" type="number" min="240" max="720" step="any" />
-        </label>
+        <fieldset class="group">
+          <legend>About you</legend>
+          <label>Sex (used by the load and fitness equations)
+            <select id="set-sex">
+              <option value="">Not set</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+            </select>
+          </label>
+          <label>Waist (cm, 40–200)
+            <input id="set-waist" type="number" min="40" max="200" step="any" />
+          </label>
+          <label>Max heart rate (bpm, 100–230)
+            <input id="set-maxhr" type="number" min="100" max="230" step="any" />
+            <span class="hint" id="maxhr-hint"></span>
+          </label>
+        </fieldset>
+        <fieldset class="group">
+          <legend>Activity</legend>
+          <label>How often do you exercise?
+            <select id="set-frequency">
+              <option value="">Not set</option>
+              <option value="0">Almost never or less than once a week</option>
+              <option value="1">Once a week</option>
+              <option value="2">2-3 times a week</option>
+              <option value="3">Almost every day</option>
+            </select>
+          </label>
+          <label>How long is your workout each time?
+            <select id="set-duration">
+              <option value="">Not set</option>
+              <option value="1">Under 30 minutes</option>
+              <option value="1.5">30 minutes or more</option>
+            </select>
+          </label>
+          <label>How hard do you exercise?
+            <select id="set-intensity">
+              <option value="">Not set</option>
+              <option value="0">I take it easy without breathing hard or sweating</option>
+              <option value="5">Little hard breathing and sweating</option>
+              <option value="10">I go all out</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset class="group">
+          <legend>Sleep and schedule</legend>
+          <label>Sleep need (minutes, 240–720)
+            <input id="set-sleep" type="number" min="240" max="720" step="any" />
+          </label>
+          <fieldset class="days">
+            <legend>Work days</legend>
+            <div>
+              <label><input id="set-day-1" type="checkbox" />Mon</label>
+              <label><input id="set-day-2" type="checkbox" />Tue</label>
+              <label><input id="set-day-3" type="checkbox" />Wed</label>
+              <label><input id="set-day-4" type="checkbox" />Thu</label>
+              <label><input id="set-day-5" type="checkbox" />Fri</label>
+              <label><input id="set-day-6" type="checkbox" />Sat</label>
+              <label><input id="set-day-0" type="checkbox" />Sun</label>
+            </div>
+          </fieldset>
+        </fieldset>
         <button class="btn-primary" type="submit" id="settings-save">Save</button>
       </form>
       <p id="settings-message" class="err" role="alert"></p>
