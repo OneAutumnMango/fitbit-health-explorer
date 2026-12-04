@@ -47,11 +47,11 @@
 
 Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleepStats|deepSleepStats|lightSleepStats|remSleepStats .breathsPerMinute}`; `heartRateVariability.{sampleTime.physicalTime, rootMeanSquareOfSuccessiveDifferencesMilliseconds, standardDeviationMilliseconds}`; `dailyHeartRateZones.{date, heartRateZones[].{heartRateZoneType, minBeatsPerMinute, maxBeatsPerMinute}}` (int64 strings); rollup `timeInHeartRateZone.timeInHeartRateZones[].{heartRateZone, duration}` (`"600s"` → 10 minutes). Note `heartRateZone`, not `heartRateZoneType`, in the rollup.
 
-- [ ] **Step 1: Failing tests**: one per parser with the shapes above: asserts `zoneMin` `{light:10, moderate:null, vigorous:null, peak:null}` for one LIGHT `"600s"`; `hrZones.light` `{min:100,max:120}` from strings; each returns null for `{}`. Store: two upserts of the same `ts` leave one row with the later values; `store.hasData()` is true with only HRV samples; `reset()` removes them.
-- [ ] **Step 2:** `NT tests/google/health-client.test.js tests/store/db.test.js` → FAIL (not a function).
-- [ ] **Step 3: Implement.** Table `intraday_hrv (ts TEXT PRIMARY KEY, rmssd REAL, sdnn REAL)`; add to `TABLES`, `SAMPLES` (`hrvSample`, second precision, like `spo2`, including in `getSamplePage`) and `exportAll` (`intradayHrv`).
-- [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5:** `git commit -m "feat: parse and store sleep breathing rate, HRV samples and heart rate zones"`
+- [x] **Step 1: Failing tests**: one per parser with the shapes above: asserts `zoneMin` `{light:10, moderate:null, vigorous:null, peak:null}` for one LIGHT `"600s"`; `hrZones.light` `{min:100,max:120}` from strings; each returns null for `{}`. Store: two upserts of the same `ts` leave one row with the later values; `store.hasData()` is true with only HRV samples; `reset()` removes them.
+- [x] **Step 2:** `NT tests/google/health-client.test.js tests/store/db.test.js` → FAIL (not a function).
+- [x] **Step 3: Implement.** Table `intraday_hrv (ts TEXT PRIMARY KEY, rmssd REAL, sdnn REAL)`; add to `TABLES`, `SAMPLES` (`hrvSample`, second precision, like `spo2`, including in `getSamplePage`) and `exportAll` (`intradayHrv`).
+- [x] **Step 4:** same command → PASS.
+- [x] **Step 5:** `git commit -m "feat: parse and store sleep breathing rate, HRV samples and heart rate zones"`
 
 ### Task 2: Fetch, backfill and probe
 
