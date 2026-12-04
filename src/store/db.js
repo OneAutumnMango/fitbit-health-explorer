@@ -299,14 +299,23 @@ class DataStore {
        ON CONFLICT(id) DO UPDATE SET start = excluded.start, json = excluded.json`,
       rows, (r) => [r.id, r.start ?? null, JSON.stringify(r)]);
   }
+  // The condition for events that started before the instant `before`, if given.
+  // Compared as times, since stored starts differ in precision.
+  _before(before) {
+    return before ? ['WHERE julianday(start) < julianday(?)', [before]] : ['', []];
+  }
   // Newest first; a limit of -1 means all.
-  _events(table, limit = -1, offset = 0) {
-    return this.db.prepare(`SELECT json FROM ${table} ORDER BY start DESC, id DESC LIMIT ? OFFSET ?`)
-      .all(limit, offset).map((row) => JSON.parse(row.json));
+  _events(table, limit = -1, offset = 0, before = undefined) {
+    const [where, values] = this._before(before);
+    return this.db.prepare(`SELECT json FROM ${table} ${where} ORDER BY start DESC, id DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset).map((row) => JSON.parse(row.json));
   }
   upsertWorkouts(rows) { this._upsertEvents('workouts', rows); }
-  getWorkouts({ limit = 50, offset = 0 } = {}) { return this._events('workouts', limit, offset); }
-  countWorkouts() { return this.db.prepare('SELECT COUNT(*) AS n FROM workouts').get().n; }
+  getWorkouts({ limit = 50, offset = 0, before } = {}) { return this._events('workouts', limit, offset, before); }
+  countWorkouts(before) {
+    const [where, values] = this._before(before);
+    return this.db.prepare(`SELECT COUNT(*) AS n FROM workouts ${where}`).get(...values).n;
+  }
   upsertEcg(rows) { this._upsertEvents('ecg', rows); }
   getEcg() { return this._events('ecg'); }
   getEcgById(id) { return this._get('ecg', 'id', id); }

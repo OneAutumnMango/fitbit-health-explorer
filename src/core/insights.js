@@ -1,12 +1,22 @@
 // insights.js — read-only view payloads built from the local store.
+// With a `date` (null = latest), nothing dated after it is read, except by the
+// heart rhythm notice.
 const { addDays } = require('./baselines');
-const { rhythmNotice } = require('./queries');
+const { latestDate, rhythmNotice } = require('./queries');
 const { compare } = require('./compare');
+const { dayBounds } = require('./dates');
+
+// The daily metrics up to `date`, ascending, and where ranges over them end: on
+// `date` if it is earlier than the newest data, else on the newest record.
+function metricsAsOf(store, { date = null, timeZone = 'UTC' }) {
+  const all = store.getMetricsRange(undefined, date);
+  const past = date && date < latestDate(store, timeZone);
+  return { all, end: past ? date : all.at(-1)?.date ?? null };
+}
 
 // Trend series for the last `days` stored days.
-function getTrends(store, { days = 30 } = {}) {
-  const all = store.getAllMetrics();
-  const end = all.length ? all[all.length - 1].date : null;
+function getTrends(store, { days = 30, date, timeZone } = {}) {
+  const { end } = metricsAsOf(store, { date, timeZone });
   const start = end ? addDays(end, -(days - 1)) : null;
   return {
     range: { start, end, days },
@@ -15,11 +25,18 @@ function getTrends(store, { days = 30 } = {}) {
   };
 }
 
+// The workouts of the last sync, without those started after `date`.
+function exerciseAsOf(store, { date, timeZone = 'UTC' }) {
+  const exercise = store.getSetting('lastExercise') || { workouts: [] };
+  if (!date) return exercise;
+  const before = Date.parse(dayBounds(date, timeZone)[1]);
+  return { ...exercise, workouts: exercise.workouts.filter((w) => Date.parse(w.start) < before) };
+}
+
 // Rebuild the dashboard shape purely from cached store records (no API call).
-function buildDashboardFromStore(store, days) {
-  const all = store.getAllMetrics(); // ascending by date
+function buildDashboardFromStore(store, days, { date, timeZone } = {}) {
+  const { all, end } = metricsAsOf(store, { date, timeZone });
   if (!all.length) return null;
-  const end = all[all.length - 1].date;
   const start = addDays(end, -(days - 1));
   const newest = store.getMetricsRange(start, end).reverse(); // newest-first
   const device = store.getSetting('device') || undefined;
@@ -66,12 +83,12 @@ function buildDashboardFromStore(store, days) {
       activeZoneMinutes: azm(),
     },
     sleep: { latest: sessions[0] || null, sessions },
-    exercise: store.getSetting('lastExercise') || { workouts: [] },
+    exercise: exerciseAsOf(store, { date, timeZone }),
   };
 }
 
-function cachedScores(store, days) {
-  const allScores = store.getScoresRange();
+function cachedScores(store, days, asOf) {
+  const allScores = store.getScoresRange(undefined, asOf);
   if (!allScores.length) return { date: null, today: null, series: [] };
   const date = allScores[allScores.length - 1].date;
   return {
@@ -81,32 +98,32 @@ function cachedScores(store, days) {
   };
 }
 
-// The newest stored day, the dashboard's end date, against the days before it.
-function cachedCompare(store) {
-  const all = store.getAllMetrics();
+// The newest stored day (up to `asOf`) against the days before it.
+function cachedCompare(store, asOf) {
+  const all = store.getMetricsRange(undefined, asOf);
   return compare(all, all.at(-1).date, store.getSettings().sleepNeedBaseMinutes);
 }
 
 // Assemble the full insights payload purely from the local store (no network).
-function assembleFromStore(store, days) {
-  const dashboard = buildDashboardFromStore(store, days);
+function assembleFromStore(store, days, { date, timeZone } = {}) {
+  const dashboard = buildDashboardFromStore(store, days, { date, timeZone });
   if (!dashboard) return null;
   return {
     dashboard,
-    scores: cachedScores(store, days),
-    compare: cachedCompare(store),
+    scores: cachedScores(store, days, date),
+    compare: cachedCompare(store, date),
     sync: store.getSyncState(),
   };
 }
 
-// Insights from the local store. Returns null if there are no daily metrics,
-// unless there is a heart rhythm notice: then `dashboard` is null.
-function getCachedInsights(store, { days = 30, now = new Date() } = {}) {
+// Insights from the local store. Returns null if there are no daily metrics (up
+// to `date`), unless there is a heart rhythm notice: then `dashboard` is null.
+function getCachedInsights(store, { days = 30, now = new Date(), date, timeZone } = {}) {
   const notice = rhythmNotice(store, now);
-  let payload = assembleFromStore(store, days);
+  let payload = assembleFromStore(store, days, { date, timeZone });
   if (!payload) {
     if (!notice) return null;
-    payload = { dashboard: null, scores: cachedScores(store, days), compare: null, sync: store.getSyncState() };
+    payload = { dashboard: null, scores: cachedScores(store, days, date), compare: null, sync: store.getSyncState() };
   }
   payload.cached = true;
   payload.tracker = store.getSetting('tracker') ?? null;

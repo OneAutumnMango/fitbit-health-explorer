@@ -123,7 +123,9 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
 
   const timeZone = () => config.timeZone || store.getSetting('timeZone') || 'UTC';
   const data = (value) => ({ success: true, data: value });
-  const view = (query) => ({ days: parseDays(query.get('days')), timeZone: timeZone() });
+  // The optional day that a view ends on; null means the latest.
+  const asOf = (query) => (query.has('date') ? parseDate(query.get('date'), 'date') : null);
+  const view = (query) => ({ days: parseDays(query.get('days')), date: asOf(query), timeZone: timeZone() });
 
   async function exportData(req, res, query) {
     const dataset = query.get('dataset');
@@ -240,6 +242,8 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
     '/api/workouts': (query) => data(queries.workoutsView(store, {
       limit: parseCount(query, 'limit', { fallback: 50, min: 1, max: MAX_WORKOUTS }),
       offset: parseCount(query, 'offset', { fallback: 0, min: 0 }),
+      date: asOf(query),
+      timeZone: timeZone(),
     })),
     '/api/heart-rhythm': () => data(queries.heartRhythmView(store)),
     '/api/heart-rhythm/ecg': (query) => {
@@ -259,8 +263,8 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
         backupError: backups.error(), backupWarning: backupWarning(),
       };
     },
-    '/api/insights': (query) => ({ success: true, data: getCachedInsights(store, { days: parseDays(query.get('days')) }) }),
-    '/api/trends': (query) => ({ success: true, data: getTrends(store, { days: parseDays(query.get('days')) }) }),
+    '/api/insights': (query) => data(getCachedInsights(store, view(query))),
+    '/api/trends': (query) => data(getTrends(store, view(query))),
     '/api/auth/start': () => {
       try { return { success: true, url: auth.startUrl() }; }
       catch (e) { return { success: false, message: e.message }; }

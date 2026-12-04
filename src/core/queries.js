@@ -1,6 +1,7 @@
 // queries.js — read-only view payloads for the tabs, built from the local store.
 // A "last N days" range ends on the newest date that has any stored data, and
-// starts no earlier than the data it shows.
+// starts no earlier than the data it shows. A view given a `date` earlier than
+// that ends there instead and reads nothing later.
 const { addDays } = require('./baselines');
 const { localDate, dayBounds } = require('./dates');
 const formulas = require('./formulas');
@@ -25,21 +26,22 @@ const datesFrom = (from, to) => {
   return dates;
 };
 
-// The newest local date with any stored data, or null.
-function latestDate(store, timeZone) {
+// The newest local date with any stored data, or null. `asOf` when it is earlier.
+function latestDate(store, timeZone, asOf = null) {
   const instants = [
     ...['hr', 'steps', 'spo2'].map((kind) => store.newestSample(kind)),
     store.getBody().at(-1)?.ts,
   ];
-  return [
+  const newest = [
     ...['daily', 'scores', 'sleep_sessions'].map((table) => store.dateSpan(table).last),
     ...instants.filter(Boolean).map((t) => localDate(t, timeZone)),
   ].filter(Boolean).sort().at(-1) ?? null;
+  return asOf && newest && asOf < newest ? asOf : newest;
 }
 
 // The dates of the last `days` days that are not before `first`, oldest first.
-function rangeDates(store, { days, timeZone, first }) {
-  const end = latestDate(store, timeZone);
+function rangeDates(store, { days, timeZone, first, date }) {
+  const end = latestDate(store, timeZone, date);
   if (!end || !first) return [];
   const start = addDays(end, 1 - days);
   return datesFrom(start > first ? start : first, end);
@@ -142,9 +144,9 @@ function runs(flags) {
   return found;
 }
 
-function regularity(store, { days, timeZone }) {
+function regularity(store, { days, timeZone, date }) {
   const dates = rangeDates(store, {
-    days: Math.min(days, MAX_REGULARITY_DAYS), timeZone, first: store.dateSpan('sleep_sessions').first,
+    days: Math.min(days, MAX_REGULARITY_DAYS), timeZone, date, first: store.dateSpan('sleep_sessions').first,
   });
   if (!dates.length) return { days: [], sri: null };
   const end = dates.at(-1);
@@ -158,8 +160,8 @@ function regularity(store, { days, timeZone }) {
   };
 }
 
-function sleepView(store, { days, timeZone }) {
-  const end = latestDate(store, timeZone);
+function sleepView(store, { days, timeZone, date = null }) {
+  const end = latestDate(store, timeZone, date);
   const start = end && addDays(end, 1 - days);
   const sessions = end ? store.getSleepSessions(start, end) : [];
   const nights = nightsOf(sessions);
@@ -169,7 +171,7 @@ function sleepView(store, { days, timeZone }) {
     timeline: sessions.find((s) => night && !s.nap && s.start === night.start)?.stageTimeline ?? [],
     nights,
     averages: sleepAverages(nights),
-    regularity: regularity(store, { days, timeZone }),
+    regularity: regularity(store, { days, timeZone, date }),
     spo2Night: night ? store.getSpo2(night.start, night.end) : [],
     skinTemp: (end ? store.getMetricsRange(start, end) : [])
       .filter((r) => r.skinTempC != null)
@@ -178,9 +180,9 @@ function sleepView(store, { days, timeZone }) {
 }
 
 // ---- step heatmap ----
-function heatmapView(store, { days, timeZone }) {
+function heatmapView(store, { days, timeZone, date }) {
   const oldest = store.oldestSample('steps');
-  const dates = rangeDates(store, { days, timeZone, first: oldest && localDate(oldest, timeZone) });
+  const dates = rangeDates(store, { days, timeZone, date, first: oldest && localDate(oldest, timeZone) });
   if (!dates.length) return { days: [] };
   const samples = store.getStepMinutes(dayBounds(dates[0], timeZone)[0], dayBounds(dates.at(-1), timeZone)[1]);
   if (!samples.length) return { days: [] };
@@ -205,15 +207,17 @@ function heatmapView(store, { days, timeZone }) {
 }
 
 // ---- body ----
-function bodyView(store, { days, timeZone }) {
-  const rows = store.getBody();
+function bodyView(store, { days, timeZone, date }) {
+  const end = latestDate(store, timeZone, date);
+  const rows = store.getBody()
+    .map((r) => ({ ...r, date: localDate(r.ts, timeZone) }))
+    .filter((r) => r.date <= end);
   const heightCm = rows.filter((r) => r.heightCm > 0).at(-1)?.heightCm ?? null;
-  const end = latestDate(store, timeZone);
   const start = end && addDays(end, 1 - days);
   // The last weighing of each local day.
   const byDate = new Map();
   for (const r of rows) {
-    if (r.weightKg > 0) byDate.set(localDate(r.ts, timeZone), r.weightKg);
+    if (r.weightKg > 0) byDate.set(r.date, r.weightKg);
   }
   const weight = [...byDate].filter(([date]) => date >= start).map(([date, kg]) => ({ date, kg }));
   return {
@@ -227,8 +231,10 @@ function bodyView(store, { days, timeZone }) {
 }
 
 // ---- workouts and heart rhythm ----
-function workoutsView(store, { limit, offset }) {
-  return { total: store.countWorkouts(), workouts: store.getWorkouts({ limit, offset }) };
+// With a `date`, only those started before that local day ended.
+function workoutsView(store, { limit, offset, date, timeZone }) {
+  const before = date ? dayBounds(date, timeZone)[1] : undefined;
+  return { total: store.countWorkouts(before), workouts: store.getWorkouts({ limit, offset, before }) };
 }
 
 // An ECG as the device reported it, without the waveform.
@@ -266,13 +272,13 @@ function rhythmNotice(store, now = new Date()) {
 }
 
 // ---- training ----
-function trainingView(store, { days, timeZone }) {
+function trainingView(store, { days, timeZone, date }) {
   const first = [store.dateSpan('daily').first, store.dateSpan('scores').first].filter(Boolean).sort()[0];
-  const end = latestDate(store, timeZone);
+  const end = latestDate(store, timeZone, date);
   if (!first || !end) return [];
   const byDate = (rows) => new Map(rows.map((r) => [r.date, r]));
-  const scores = byDate(store.getScoresRange());
-  const metrics = byDate(store.getAllMetrics());
+  const scores = byDate(store.getScoresRange(first, end));
+  const metrics = byDate(store.getMetricsRange(first, end));
   // Averaged over the whole history, so the range shown does not change them.
   const dates = datesFrom(first, end);
   const loads = dates.map((d) => scores.get(d)?.load ?? null);
@@ -297,6 +303,6 @@ function trainingView(store, { days, timeZone }) {
 }
 
 module.exports = {
-  dayView, sleepView, heatmapView, bodyView, workoutsView, heartRhythmView, ecgView, rhythmNotice,
+  latestDate, dayView, sleepView, heatmapView, bodyView, workoutsView, heartRhythmView, ecgView, rhythmNotice,
   trainingView,
 };

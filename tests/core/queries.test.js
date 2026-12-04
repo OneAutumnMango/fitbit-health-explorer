@@ -247,3 +247,46 @@ test('training rows carry the Google VO2 max, null where there is none', (t) => 
   const rows = q.trainingView(store, { days: 30, timeZone: 'UTC' });
   assert.deepEqual(rows.map((r) => r.vo2Device), [43.5, null]);
 });
+
+test('latestDate stops at an earlier date, and only at an earlier one', (t) => {
+  const store = open(t);
+  assert.equal(q.latestDate(store, 'UTC', '2026-06-01'), null);
+  store.upsertDailyMetric('2026-06-05', { steps: 1 });
+  assert.equal(q.latestDate(store, 'UTC'), '2026-06-05');
+  assert.equal(q.latestDate(store, 'UTC', null), '2026-06-05');
+  assert.equal(q.latestDate(store, 'UTC', '2026-06-01'), '2026-06-01');
+  assert.equal(q.latestDate(store, 'UTC', '2026-06-05'), '2026-06-05');
+  assert.equal(q.latestDate(store, 'UTC', '2026-07-01'), '2026-06-05');
+});
+
+test('body: a later height and weighing do not reach a past day, by local date', (t) => {
+  const store = open(t);
+  // Pacific/Auckland is UTC+12 in June.
+  store.upsertBody([
+    { ts: '2026-06-01T11:59:00Z', weightKg: 80, heightCm: 180 },
+    { ts: '2026-06-01T12:00:00Z', weightKg: 90, heightCm: 200 },
+  ]);
+  const view = q.bodyView(store, { days: 30, timeZone: 'Pacific/Auckland', date: '2026-06-01' });
+  assert.deepEqual(view.weight, [{ date: '2026-06-01', kg: 80 }]);
+  assert.equal(view.height, 180);
+});
+
+test('training: a past day averages only the history up to it', (t) => {
+  const store = open(t);
+  store.saveScores('2026-06-01', { load: 8 });
+  store.saveScores('2026-06-03', { load: 16 });
+  const rows = q.trainingView(store, { days: 36500, timeZone: 'UTC', date: '2026-06-02' });
+  assert.deepEqual(rows.map((r) => [r.date, r.load7]), [['2026-06-01', 8], ['2026-06-02', null]]);
+});
+
+test('workouts: the day ends at local midnight, across DST and fractions', (t) => {
+  const store = open(t);
+  // Clocks go forward on 2026-03-29 in Dublin: that day ends at 23:00Z.
+  store.upsertWorkouts([
+    { id: 'a', start: '2026-03-29T22:59:59.999Z' }, { id: 'b', start: '2026-03-29T23:00:00Z' },
+    { id: 'c', start: '2026-03-29T23:00:00.500Z' }, { id: 'none' },
+  ]);
+  const view = q.workoutsView(store, { limit: 50, offset: 0, timeZone: 'Europe/Dublin', date: '2026-03-29' });
+  assert.deepEqual([view.total, view.workouts.map((w) => w.id)], [1, ['a']]);
+  assert.equal(q.workoutsView(store, { limit: 50, offset: 0 }).total, 4);
+});

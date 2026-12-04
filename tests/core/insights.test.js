@@ -81,3 +81,20 @@ test('getCachedInsights and getTrends read the given store', () => {
   assert.equal(getCachedInsights(s, { days: 3 }).dashboard.recovery.hrv.series.length, 3);
   assert.equal(getTrends(s, { days: 3 }).metrics.length, 3);
 });
+
+test('a date limits insights and trends to the data of that day and before', () => {
+  const s = freshStore();
+  seed(s); // 2026-06-18 to 2026-06-22
+  s.saveScores('2026-06-19', { recovery: 40 });
+  s.saveScores('2026-06-22', { recovery: 90 });
+  const data = getCachedInsights(s, { date: '2026-06-20', timeZone: 'UTC' });
+  assert.equal(data.dashboard.recovery.hrv.latest.date, '2026-06-20');
+  assert.equal(data.compare.date, '2026-06-20');
+  assert.equal(data.scores.date, '2026-06-19');
+  assert.equal(data.scores.series.length, 1);
+  const trends = getTrends(s, { days: 2, date: '2026-06-20', timeZone: 'UTC' });
+  assert.deepEqual(trends.range, { start: '2026-06-19', end: '2026-06-20', days: 2 });
+  assert.deepEqual(trends.scores.map((r) => r.date), ['2026-06-19']);
+  assert.equal(getCachedInsights(s, { date: '2026-06-01', timeZone: 'UTC' }), null);
+  assert.equal(buildDashboardFromStore(s, 7, { date: '2026-06-01' }), null);
+});
