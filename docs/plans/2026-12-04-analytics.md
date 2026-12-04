@@ -233,9 +233,9 @@ Rules: trend metrics are `steps, asleepMin, restingHr, hrv, azm, load, weight`; 
 
 **Interfaces:** nothing. **Security flag:** `none`
 
-- [ ] **Step 1:** README "What you get": add to Sleep `breathing rate by stage, social jetlag, bedtime spread, sleep debt`; Recovery `vitals watch, overnight HRV`; Training `Google's heart rate zones`; new row `Trends | Weekly and monthly averages and averages by day of the week`; Settings mention work days.
-- [ ] **Step 2:** `how-it-works.md`: add the rules of spec §2-4 under Scores; replace Comparison rule 2 with "Home also shows the vitals watch notice"; add `hrv-samples` to Export. `google-health-api.md`: add the four types to the "not part of the verified list" paragraph.
-- [ ] **Step 3:** `NT`, `npm run lint`, `npm run test:e2e`, `docker build .` → all pass (`NT` includes the README restore test).
-- [ ] **Step 4:** `git commit -m "docs: describe the new analytics"`
+- [x] **Step 1:** README "What you get": add to Sleep `breathing rate by stage, social jetlag, bedtime spread, sleep debt`; Recovery `vitals watch, overnight HRV`; Training `Google's heart rate zones`; new row `Trends | Weekly and monthly averages and averages by day of the week`; Settings mention work days.
+- [x] **Step 2:** `how-it-works.md`: add the rules of spec §2-4 under Scores; replace Comparison rule 2 with "Home also shows the vitals watch notice"; add `hrv-samples` to Export. `google-health-api.md`: add the four types to the "not part of the verified list" paragraph.
+- [x] **Step 3:** `NT`, `npm run lint`, `npm run test:e2e`, `docker build .` → all pass (`NT` includes the README restore test).
+- [x] **Step 4:** `git commit -m "docs: describe the new analytics"`
 
 After merge the user runs `docker compose exec health node scripts/probe.js` to check real responses. No release is part of this plan.
