@@ -134,16 +134,16 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 **Security flag:** `none`
 **Does NOT cover:** naps as bedtimes; sleep after the `date`; shift work.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - Work nights 23:00–07:00, free 01:00–09:00 → `jetlag.minutes === 120`; a night is a work night when `weekday(session.date)` is in `workDays` (Friday night, ending Saturday, is free with the default).
   - 2 free nights → null (needs 3); 4 work nights → null (needs 5); `workDays: []` and all seven → null.
   - Spread null under 7 nights; identical nights → 0.
   - Debt: need 480, 10 dates of 420 and one of 600 → 600; naps on a date add to it; 9 dates → null; dates with no sessions add nothing.
   - Windows: a session 28 days before `date` is out of jetlag and spread, 14 days before is out of debt.
   - A nap-only date counts in debt, not in `nights`. With two non-nap sessions on a date, only `mainSleep` sets the times.
-- [ ] **Step 2:** `NT tests/core/sleep-timing.test.js` → FAIL.
-- [ ] **Step 3: Implement.** Use `mainSleep` from `../sync/sync`. Mid-sleep is the clock time of the instant halfway between start and end; values rounded to whole minutes.
-- [ ] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute social jetlag, sleep spread and sleep debt"`
+- [x] **Step 2:** `NT tests/core/sleep-timing.test.js` → FAIL.
+- [x] **Step 3: Implement.** Use `mainSleep` from `../sync/sync`. Mid-sleep is the clock time of the instant halfway between start and end; values rounded to whole minutes.
+- [x] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute social jetlag, sleep spread and sleep debt"`
 
 ### Task 7: Sleep timing cards
 
