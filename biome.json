@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["src/**", "public/**", "tests/**", "scripts/**"] },
+  "files": { "includes": ["src/**", "public/**", "tests/**", "scripts/**", "e2e/**", "playwright.config.js"] },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "linter": {

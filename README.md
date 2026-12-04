@@ -247,6 +247,16 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/app -w /app node:24
 With a suitable Node installed: `npm ci && npm test`. One test file:
 `node --test tests/core/formulas.test.js`.
 
+`npm run lint` checks the code with Biome.
+
+The browser smoke test opens every tab of a demo-mode server in Chromium, and fails on
+browser errors and failed requests. It needs no credentials and uses port 8137:
+
+```bash
+npx playwright install --with-deps chromium   # once
+npm run test:e2e
+```
+
 ### Run without Compose
 
 ```bash
@@ -294,8 +304,9 @@ Run the last command again after changing the source.
 
 ### CI and releases
 
-Tests and a Docker build run on pushes to `main` and on pull requests. To release, set
-`version` in `package.json`, merge, and push a matching tag such as `1.0.0`.
+Pushes to `main` and pull requests run the tests on Node 22.16 and 24, the lint (warnings
+fail it), the browser test and a Docker build. To release, set `version` in
+`package.json`, merge, and push a matching tag such as `1.0.0`.
 
 ### Further reading
 

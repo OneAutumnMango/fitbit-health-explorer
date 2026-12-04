@@ -8,12 +8,14 @@
   "scripts": {
     "start": "node src/server/server.js",
     "test": "node --test",
-    "lint": "biome lint"
+    "lint": "biome lint",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "google-auth-library": "^9.0.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10"
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2"
   }
 }
