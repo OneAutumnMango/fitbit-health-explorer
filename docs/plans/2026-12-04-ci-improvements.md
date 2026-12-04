@@ -24,7 +24,7 @@
 - Commit.
 
 ### Task 2: Add Biome lint and a CI job
-- [ ] done
+- [x] done
 
 - Add `@biomejs/biome` (exact version, devDependency), `biome.json`, and script `"lint": "biome lint"`.
 - Lint only: formatter and assist off. Scope: `src`, `public`, `tests`, `scripts`.
@@ -37,7 +37,7 @@
 - Commit.
 
 ### Task 3: Add a Playwright browser smoke test and a CI job
-- [ ] done
+- [x] done
 
 - Add `@playwright/test` (exact version, devDependency), `playwright.config.js` (Chromium only), `e2e/smoke.spec.js`, script `"test:e2e": "playwright test"`. `node --test` must not pick up the e2e files.
 - The config starts the app itself (`webServer`) with `DEMO=true`, on a non-default port, with a temporary `DATA_DIR`, and waits for it to answer. Read `src/server/config.js` and `src/demo/demo.js` first. It must not touch `./data` or need credentials or `.env`.
