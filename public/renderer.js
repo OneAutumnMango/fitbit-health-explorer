@@ -10,10 +10,12 @@
   window.addEventListener('unhandledrejection', (e) => console.error('[renderer rejection]', e.reason && e.reason.message || e.reason));
 
   const daysSelect = $('days-select'), refreshBtn = $('refresh-btn');
+  const dateInput = $('date-input'), latestBtn = $('date-latest');
   const loginBtn = $('login-btn'), logoutBtn = $('logout-btn');
   const view = $('view');
 
   let status = null;        // last /api/status reply
+  let date = null;          // the day shown; null follows the latest
   let tab = UI.tabFromHash(location.hash);
   let jump = UI.sectionFromHash(location.hash); // a section to scroll to once drawn
   let shown = null;         // what is on screen (tab, range, data version); null forces a redraw
@@ -34,13 +36,53 @@
     }
   }
 
-  const context = () => ({ days: daysSelect.value, api, openInfo, openSettings, redraw });
+  // `date` is read live, so that a tab sees a change before it is drawn again.
+  const context = () => ({
+    days: daysSelect.value, get date() { return date; }, setDate, api, openInfo, openSettings, redraw,
+  });
 
   // Draw the current tab again, after its own state changed.
   function redraw() {
     shown = null;
     return showView();
   }
+
+  // ---------- the day shown ----------
+  function syncDate() {
+    dateInput.value = date || '';
+    latestBtn.disabled = !date;
+  }
+  // null follows the latest. A future or invalid date changes nothing.
+  function setDate(next) {
+    if (next !== null && !UI.pickableDate(next)) return Promise.resolve();
+    const changed = next !== date;
+    date = next;
+    syncDate();
+    return changed ? showView() : Promise.resolve();
+  }
+  // The field's value, put back if it cannot be shown.
+  function commitDate() {
+    typing = false;
+    if (!UI.pickableDate(dateInput.value)) syncDate();
+    else setDate(dateInput.value);
+  }
+  // A pick from the calendar counts at once; typing waits for Enter or leaving
+  // the field, so that a date is not cut short.
+  let typing = false;
+  dateInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') commitDate();
+    else typing = true;
+  });
+  dateInput.addEventListener('pointerdown', () => { typing = false; });
+  dateInput.addEventListener('change', () => { if (!typing || document.activeElement !== dateInput) commitDate(); });
+  dateInput.addEventListener('blur', () => {
+    if (dateInput.value !== (date || '')) commitDate();
+    typing = false;
+  });
+  latestBtn.addEventListener('click', () => {
+    dateInput.focus(); // the button is about to be disabled
+    setDate(null);
+  });
 
   // Scroll to the section the address names, once it is there.
   function jumpToSection() {
@@ -53,8 +95,8 @@
   const title = () => h('h2', { class: 'page-title', text: UI.TABS.find((t) => t.id === tab).label });
 
   // The data version: a new sync, or backfill that matters to the range shown.
-  const viewKey = () => [tab, daysSelect.value, status?.connected, status?.lastSyncAt,
-    UI.backfillMark(status?.backfill, daysSelect.value)].join('|');
+  const viewKey = () => [tab, daysSelect.value, date, status?.connected, status?.lastSyncAt,
+    UI.backfillMark(status?.backfill, daysSelect.value, date || undefined)].join('|');
 
   // What the user has opened, scrolled or focused in the view, to put back after
   // a redraw of the same tab.
@@ -99,8 +141,8 @@
       view.dataset.drawn = '';
       view.replaceChildren(title(), h('p', { class: 'loading', role: 'status', text: 'Loading…' }));
     }
-    // What the tab shows: its own state counts too, such as the Day tab's date.
-    const range = [tab, daysSelect.value, definition.key?.() ?? ''].join('|');
+    // What the tab shows: its own state counts too.
+    const range = [tab, daysSelect.value, date, definition.key?.() ?? ''].join('|');
     try {
       const data = definition.load ? await definition.load(api, context()) : null;
       if (request !== viewRequest) return;
@@ -204,6 +246,7 @@
     const live = connected && !needsReconnect;
     $('status-dot').className = 'status-dot' + (live ? ' connected' : '');
     setText('status-text', live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected');
+    dateInput.setAttribute('max', UI.localToday()); // moves on at midnight
     loginBtn.hidden = live;
     logoutBtn.hidden = !connected;
     refreshBtn.disabled = !live;
@@ -313,9 +356,10 @@
     }
   });
 
-  // The latest day's score details and the profile age, for the dialogs.
-  async function latestScores() {
-    const res = await api.getCachedInsights({ days: 1 });
+  // The score details of the latest day (up to `asOf`) and the profile age, for
+  // the dialogs.
+  async function latestScores(asOf = null) {
+    const res = await api.getCachedInsights({ days: 1, date: asOf });
     const data = res.success ? res.data : null;
     const age = Number(data?.dashboard?.profile.age);
     return { detail: data?.scores.today?.detail || {}, age: Number.isFinite(age) && age > 0 ? age : null };
@@ -334,9 +378,10 @@
       h('p', { text: info.what }), today, h('p', { class: 'modal-more' }, [link]),
     );
     openDialog($('info-modal'));
-    const rows = UI.inputRows(key, (await latestScores()).detail[key]);
+    const asOf = date;
+    const rows = UI.inputRows(key, (await latestScores(asOf)).detail[key]);
     if (rows.length) {
-      today.replaceChildren(h('h3', { text: 'Inputs for the latest scored day' }), h('ul', { class: 'breakdown' }, rows.map(([label, value]) => (
+      today.replaceChildren(h('h3', { text: `Inputs for the latest scored day${asOf ? ` up to ${UI.fmtDateYear(asOf)}` : ''}` }), h('ul', { class: 'breakdown' }, rows.map(([label, value]) => (
         h('li', {}, [h('span', { text: label }), h('span', { class: 'bk-val', text: value })])))));
     }
   }
@@ -528,5 +573,6 @@
   });
 
   markTab();
+  syncDate(); // a reload may have left a value in the field
   poll(); // scripts are at the end of the body, so the page is there
 }());

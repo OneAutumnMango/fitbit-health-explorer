@@ -2,18 +2,14 @@
 (function () {
   const { h, svg } = UI;
   const GAP = 5 * 60000; // no line across longer gaps, as for wear time
-  let chosen = null; // the picked date; null follows the latest
   let newest = null; // the latest date with data, as last read
-
-  const validDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '1970' && v < '3000';
 
   function picker(date, latest, ctx) {
     const pick = (next) => {
-      if (!validDate(next)) return;
-      chosen = next === latest ? null : next;
-      ctx.redraw();
+      if (!UI.pickableDate(next)) { input.value = date; return; }
+      ctx.setDate(next === latest ? null : next); // null follows the latest
     };
-    const input = h('input', { type: 'date', id: 'day-date', value: date, min: '1970-01-01', max: '2999-12-31', 'aria-label': 'Date' });
+    const input = h('input', { type: 'date', id: 'day-date', value: date, min: '1970-01-01', max: UI.localToday(), 'aria-label': 'Date' });
     // On leaving the field or Enter, so that typing a date is not cut short.
     input.addEventListener('change', () => { if (document.activeElement !== input) pick(input.value); });
     input.addEventListener('blur', () => { if (input.value !== date) pick(input.value); });
@@ -21,7 +17,7 @@
     // Counted from the date picked last, which may not be drawn yet.
     const button = (id, text, label, step) => {
       const el = h('button', { type: 'button', id, text, 'aria-label': label });
-      el.addEventListener('click', () => pick(UI.shiftDate(chosen || latest || date, step)));
+      el.addEventListener('click', () => pick(UI.shiftDate(ctx.date || latest || date, step)));
       return el;
     };
     const show = h('button', { type: 'button', id: 'day-show', text: 'Show' });
@@ -87,17 +83,14 @@
     return [heart, histogram, steps, wearCard(day, ctx)];
   }
 
-  const today = () => new Date().toLocaleDateString('en-CA');
-
   UI.registerTab('day', {
-    key: () => chosen || '',
     // The picker, so that another date can be chosen after a failed load.
-    fallback: (ctx) => picker(chosen || newest || today(), newest, ctx),
-    async load(api) {
+    fallback: (ctx) => picker(ctx.date || newest || UI.localToday(), newest, ctx),
+    async load(api, { date }) {
       const trends = await UI.ok(api.getTrends({ days: 1 }));
-      const latest = trends.range.end || today();
+      const latest = trends.range.end || UI.localToday();
       newest = latest;
-      return { latest, day: await UI.ok(api.getDay({ date: chosen || latest })) };
+      return { latest, day: await UI.ok(api.getDay({ date: date || latest })) };
     },
     render(root, { latest, day }, ctx) {
       root.append(picker(day.date, latest, ctx),

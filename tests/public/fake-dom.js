@@ -39,6 +39,10 @@ class El {
   contains(el) { return el === this || this.children.some((c) => c.contains(el)); }
   matches(selector) {
     return selector.split(',').some((part) => {
+      if (part.startsWith('#')) return this.id === part.slice(1);
+      if (part.endsWith(':enabled')) {
+        return this.matches(part.slice(0, -':enabled'.length).split(' ').at(-1)) && !('disabled' in this.attrs) && !this.disabled;
+      }
       const [, tag, cls, attr] = /^\s*([a-z0-9]*)(?:\.([\w-]+))?(?:\[([\w-]+)\])?\s*$/i.exec(part);
       return (!tag || this.tagName === tag.toUpperCase()) && (!cls || this.className.split(' ').includes(cls))
         && (!attr || attr in this.attrs);

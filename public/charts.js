@@ -192,6 +192,12 @@
 
   const shiftDate = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
 
+  // Today by the browser's clock.
+  const localToday = () => new Date().toLocaleDateString('en-CA');
+  // A whole, real date that is not in the future, and so can be shown.
+  const pickableDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '1970' && v <= localToday()
+    && !Number.isNaN(Date.parse(v)) && shiftDate(v, 0) === v;
+
   // ---------- score inputs ----------
   const shownValue = (v, unit = '') => (v == null ? '—' : `${v}${unit}`);
   const percent = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
@@ -334,6 +340,11 @@
     for (const child of children) if (child != null && child !== false) el.append(child);
     return el;
   }
+
+  // In place of a tab's content when the chosen day has nothing to show.
+  const noDataForDay = (date) => emptyState(`No data for ${fmtDateYear(date)}`,
+    'Nothing is stored for the days shown up to this date. Pick a later date, or choose Latest.',
+    { big: true, icon: '○' });
 
   function svg(tag, attrs = {}, children = []) {
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -779,7 +790,7 @@
     niceTicks, tickLabels, binBars, backfillMark, latestOnly, datesBetween, calendarSeries, labelIndexes, runs, sleepSegments, pageInfo,
     backfillText, trackerText, noticeText,
     TABS, tabFromHash, sectionFromHash, registerTab, getTab, ok,
-    millivolts, hourBins, activeMinutes, shiftDate, settingRows, inputRows,
+    millivolts, hourBins, activeMinutes, shiftDate, localToday, pickableDate, noDataForDay, settingRows, inputRows,
     h, svg, section, card, emptyState, emptyCard, stat, stats, table, dataTable,
     responsive, legend, lineChart, barChart, sparkline,
     HRV_STATES, missingText, needsSettings, infoButton, gaugeCard, hrvCard,

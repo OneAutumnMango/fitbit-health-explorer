@@ -6,36 +6,211 @@ const UI = require('../../public/charts');
 const ok = (data) => ({ success: true, data });
 const emptyDay = (date) => ({ date, timeZone: 'UTC', hr: [], steps: [] });
 
-test('quick Previous and Next clicks are all counted', async (t) => {
+// The shell's part of a tab context: a live `date` and the way to set it.
+function dated(date = null) {
+  const ctx = { date, set: [], days: '30', redraw() {}, openInfo() {}, openSettings() {} };
+  ctx.setDate = (next) => { ctx.set.push(next); ctx.date = next; };
+  return ctx;
+}
+
+function dayApi(latest = '2026-06-22') {
+  const asked = [];
+  const trends = [];
+  return {
+    asked, trends,
+    getTrends: async (q) => { trends.push(q); return ok({ range: { end: latest } }); },
+    getDay: async ({ date }) => { asked.push(date); return ok(emptyDay(date)); },
+  };
+}
+
+async function dayTab(t, date) {
   const doc = install(t);
   load('tabs/day.js');
   const day = UI.getTab('day');
-  const asked = [];
-  const api = {
-    getTrends: async () => ok({ range: { end: '2026-06-22' } }),
-    getDay: async ({ date }) => { asked.push(date); return ok(emptyDay(date)); },
-  };
-  day.render(doc.body, await day.load(api), { redraw() {} });
-  const button = (id) => doc.getElementById(id);
-  await button('day-previous').click();
-  await button('day-previous').click(); // before the redraw
-  assert.equal(day.key(), '2026-06-20');
-  await button('day-next').click();
-  await day.load(api);
-  assert.equal(asked.at(-1), '2026-06-21');
+  const api = dayApi();
+  const ctx = dated(date);
+  day.render(doc.body, await day.load(api, ctx), ctx);
+  return { doc, day, api, ctx, $: (id) => doc.getElementById(id) };
+}
+
+test('quick Previous and Next clicks are all counted', async (t) => {
+  const { day, api, ctx, $ } = await dayTab(t);
+  await $('day-previous').click();
+  await $('day-previous').click(); // before the redraw
+  assert.equal(ctx.set.at(-1), '2026-06-20');
+  await $('day-next').click();
+  await day.load(api, ctx);
+  assert.equal(api.asked.at(-1), '2026-06-21');
+});
+
+test('the Day tab shows the chosen date, else the latest', async (t) => {
+  assert.deepEqual((await dayTab(t)).api.asked, ['2026-06-22']);
+  const chosen = await dayTab(t, '2026-06-07');
+  assert.deepEqual(chosen.api.asked, ['2026-06-07']);
+  assert.equal(chosen.$('day-date').value, '2026-06-07');
+  // The latest day is that of all the data, not of the data up to the choice.
+  assert.deepEqual(chosen.api.trends, [{ days: 1 }]);
+});
+
+test('picking the latest day on the Day tab follows the latest again', async (t) => {
+  const { ctx, $ } = await dayTab(t, '2026-06-21');
+  await $('day-next').click();
+  assert.deepEqual(ctx.set, [null]);
+});
+
+test('the Day picker does not set a future or invalid date', async (t) => {
+  const { ctx, $ } = await dayTab(t, '2026-06-07');
+  for (const value of ['2999-01-01', '0002-06-07', '']) {
+    $('day-date').value = value;
+    await $('day-date').fire('keydown', { key: 'Enter' });
+    assert.equal($('day-date').value, '2026-06-07', value);
+  }
+  assert.deepEqual(ctx.set, []);
+  $('day-date').value = '2026-06-01';
+  await $('day-date').fire('keydown', { key: 'Enter' });
+  assert.deepEqual(ctx.set, ['2026-06-01']);
 });
 
 test('a day that cannot be loaded keeps a date picker', async (t) => {
   install(t);
   load('tabs/day.js');
   const day = UI.getTab('day');
-  const api = {
-    getTrends: async () => ok({ range: { end: '2026-06-22' } }),
-    getDay: async () => ({ success: false, message: 'boom' }),
+  const api = { ...dayApi(), getDay: async () => ({ success: false, message: 'boom' }) };
+  await assert.rejects(day.load(api, dated()), /boom/);
+  assert.equal(day.fallback(dated()).querySelector('input').value, '2026-06-22');
+  assert.equal(day.fallback(dated('2026-06-07')).querySelector('input').value, '2026-06-07');
+});
+
+// An api that records every query; replies are empty but well formed.
+function recorder() {
+  const asked = [];
+  const none = { series: [] };
+  const replies = {
+    getCachedInsights: { dashboard: { recovery: { hrv: none } }, scores: { series: [] } },
+    getTrends: { metrics: [], scores: [], range: {} },
+    getSleep: { nights: [] }, getTraining: [], getWorkouts: { total: 0, workouts: [] },
+    getHeatmap: { days: [] }, getBody: {},
   };
-  await assert.rejects(day.load(api), /boom/);
-  const picker = day.fallback({ redraw() {} });
-  assert.equal(picker.querySelector('input').value, '2026-06-22');
+  const api = Object.fromEntries(Object.entries(replies).map(([name, data]) => (
+    [name, async (query) => { asked.push([name, query.date ?? null]); return ok(data); }])));
+  return { api, asked };
+}
+
+const LOADS = {
+  home: ['getCachedInsights', 'getSleep', 'getTrends', 'getWorkouts'],
+  sleep: ['getSleep'],
+  recovery: ['getCachedInsights', 'getTrends'],
+  training: ['getCachedInsights', 'getTraining', 'getWorkouts'],
+  activity: ['getHeatmap', 'getTrends'],
+  body: ['getBody'],
+};
+
+test('each tab asks for the shown date, or for none', async (t) => {
+  install(t);
+  for (const [id, getters] of Object.entries(LOADS)) {
+    load(`tabs/${id}.js`);
+    for (const date of ['2026-06-07', null]) {
+      const { api, asked } = recorder();
+      await UI.getTab(id).load(api, dated(date));
+      assert.deepEqual(asked.sort(), getters.map((name) => [name, date]), `${id} ${date}`);
+    }
+  }
+});
+
+const noInsights = { insights: null, trends: { metrics: [], scores: [] }, workout: undefined, nights: [] };
+const noSleep = { nights: [], skinTemp: [], regularity: { days: [] } };
+const EMPTY = {
+  home: noInsights,
+  sleep: noSleep,
+  recovery: { insights: null, records: [] },
+  training: { rows: [], insights: null, workouts: { total: 0, workouts: [] }, at: 0 },
+  activity: { metrics: [], heat: [] },
+  body: { weight: [], height: null, bmi: [], bodyFat: [] },
+};
+
+test('a day before any data is said to have none, not to await a first sync', (t) => {
+  const doc = install(t);
+  for (const [id, data] of Object.entries(EMPTY)) {
+    load(`tabs/${id}.js`);
+    const draw = (ctx) => { doc.body.replaceChildren(); UI.getTab(id).render(doc.body, data, ctx); return doc.body.textContent; };
+    const past = draw(dated('2020-01-02'));
+    assert.ok(past.includes(`No data for ${UI.fmtDateYear('2020-01-02')}`), id);
+    assert.match(past, /Latest/, id);
+    assert.doesNotMatch(past, /sync|Wear |Weight you log/, id);
+    assert.doesNotMatch(draw(dated()), /No data for/, id);
+  }
+});
+
+test('home with only a rhythm notice and no data for the day says so', (t) => {
+  const doc = install(t);
+  load('tabs/home.js');
+  UI.getTab('home').render(doc.body, { ...noInsights, insights: { dashboard: null, notice: null } }, dated('2020-01-02'));
+  assert.match(doc.body.textContent, /No data for/);
+});
+
+test('workout paging asks for the shown date', async (t) => {
+  const doc = install(t);
+  load('tabs/training.js');
+  const training = UI.getTab('training');
+  for (const date of ['2026-06-07', null]) {
+    const { api, asked } = pagedApi();
+    const ctx = { ...dated(date), api };
+    doc.body.replaceChildren();
+    training.render(doc.body, await training.load(api, ctx), ctx);
+    await doc.getElementById('workouts-older').click();
+    assert.deepEqual(asked.at(-1), { limit: 10, offset: 10, date });
+    await doc.getElementById('workouts-newer').click();
+    assert.deepEqual(asked.at(-1), { limit: 10, offset: 0, date });
+  }
+});
+
+function pagedApi() {
+  const asked = [];
+  const api = {
+    getTraining: async () => ok([{ date: '2026-06-01', zones: {} }]),
+    getCachedInsights: async () => ok({}),
+    getWorkouts: async (q) => { asked.push(q); return ok(page(q.offset)); },
+  };
+  return { api, asked };
+}
+
+test('another date starts the workouts at the first page; the same date keeps the page', async (t) => {
+  const doc = install(t);
+  load('tabs/training.js');
+  const training = UI.getTab('training');
+  const { api, asked } = pagedApi();
+  const ctx = { ...dated(), api };
+  ctx.setDate = (next) => { ctx.date = next; };
+  training.render(doc.body, await training.load(api, ctx), ctx);
+  await doc.getElementById('workouts-older').click();
+  await training.load(api, ctx);
+  assert.equal(asked.at(-1).offset, 10);
+  for (const date of ['2026-06-07', null]) {
+    ctx.date = date;
+    await training.load(api, ctx);
+    assert.deepEqual(asked.at(-1), { limit: 10, offset: 0, date });
+  }
+});
+
+test('a page reply still on its way when the date changes leaves the new date alone', async (t) => {
+  const doc = install(t);
+  load('tabs/training.js');
+  const training = UI.getTab('training');
+  const { api, asked } = pagedApi();
+  const ctx = { ...dated(), api };
+  training.render(doc.body, await training.load(api, ctx), ctx);
+  await doc.getElementById('workouts-older').click(); // page 2 of 3
+  let fail;
+  const pages = api.getWorkouts;
+  api.getWorkouts = () => new Promise((resolve) => { fail = () => resolve({ success: false, message: 'late' }); });
+  const clicked = doc.getElementById('workouts-older').click();
+  api.getWorkouts = pages;
+  ctx.date = '2026-06-07';
+  await training.load(api, ctx);
+  fail();
+  await clicked;
+  await training.load(api, ctx);
+  assert.equal(asked.at(-1).offset, 0);
 });
 
 const ecg = (id) => ({
@@ -349,7 +524,7 @@ test('training without a Google VO2 max does not show the stat', (t) => {
 function renderBody(t, data) {
   const doc = install(t);
   load('tabs/body.js');
-  UI.getTab('body').render(doc.body, { weight: [], height: null, bmi: [], bodyFat: [], ...data });
+  UI.getTab('body').render(doc.body, { weight: [], height: null, bmi: [], bodyFat: [], ...data }, {});
   return doc;
 }
 

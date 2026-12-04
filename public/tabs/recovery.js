@@ -96,15 +96,15 @@
   }
 
   UI.registerTab('recovery', {
-    async load(api, { days }) {
+    async load(api, { days, date }) {
       const [insights, trends] = await Promise.all([
-        UI.ok(api.getCachedInsights({ days })), UI.ok(api.getTrends({ days })),
+        UI.ok(api.getCachedInsights({ days, date })), UI.ok(api.getTrends({ days, date })),
       ]);
       return { insights, records: trends.metrics };
     },
     render(root, { insights: data, records }, ctx) {
       if (!data?.dashboard) {
-        root.append(UI.emptyState('No recovery data yet',
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No recovery data yet',
           'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
           { big: true, icon: '♡' }));
         return;

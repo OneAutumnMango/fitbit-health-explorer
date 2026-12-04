@@ -193,10 +193,10 @@
   }
 
   UI.registerTab('home', {
-    async load(api, { days }) {
+    async load(api, { days, date }) {
       const [insights, trends, workouts, sleep] = await Promise.all([
-        UI.ok(api.getCachedInsights({ days })), UI.ok(api.getTrends({ days })),
-        UI.ok(api.getWorkouts({ limit: 1, offset: 0 })), UI.ok(api.getSleep({ days })),
+        UI.ok(api.getCachedInsights({ days, date })), UI.ok(api.getTrends({ days, date })),
+        UI.ok(api.getWorkouts({ limit: 1, offset: 0, date })), UI.ok(api.getSleep({ days, date })),
       ]);
       return { insights, trends, workout: workouts.workouts[0], nights: sleep.nights };
     },
@@ -205,7 +205,7 @@
       const { dashboard, scores, notice, compare } = insights || {};
       root.append(noticeBox(notice) || '');
       if (!dashboard && !workout && !nights.length) {
-        root.append(UI.emptyState('No data to show yet',
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No data to show yet',
           'Your scores, sleep, activity and workouts appear here after the first sync. Wear the tracker, sync it with the Fitbit app, then choose Refresh now.',
           { big: true, icon: '⌚' }));
         return;

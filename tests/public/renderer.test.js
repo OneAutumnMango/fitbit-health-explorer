@@ -9,7 +9,10 @@ const IDS = ['tab-list', 'view', 'notice', 'main', 'days-select', 'refresh-btn',
   'theme-toggle', 'connect-form', 'info-modal', 'modal-close', 'modal-backdrop', 'settings-modal', 'settings-close',
   'settings-backdrop', 'connect-modal', 'connect-close', 'connect-backdrop', 'export-modal', 'export-close',
   'export-backdrop', 'modal-content', 'export-submit', 'announce',
-  'backup-state', 'backup-now', 'backup-download', 'backup-message'];
+  'date-input', 'date-latest',
+  'backup-state', 'backup-now', 'backup-download', 'backup-message',
+  'settings-message', 'settings-save', 'maxhr-hint', 'set-sex', 'set-waist', 'set-frequency', 'set-duration',
+  'set-intensity', 'set-maxhr', 'set-sleep'];
 
 // The shell showing one stub tab. `state` steers the next load and sync time.
 async function shell(t, api = {}) {
@@ -22,11 +25,15 @@ async function shell(t, api = {}) {
     $(modal).append($(close));
   }
   $('settings-modal').hidden = true;
+  const settingsClose = $('settings-close');
+  settingsClose.className = 'modal-close';
+  $('settings-modal').append(settingsClose);
+  $('settings-form').reset = () => {};
   $('connect-modal').hidden = true;
-  const state = { fail: null, syncedAt: 1 };
+  const state = { fail: null, syncedAt: 1, loads: [], ctx: null, backfill: undefined };
   window.INFO_CONTENT = { stats: { x: { title: 'X', label: '', what: '' } } };
   window.healthAPI = {
-    status: async () => ({ hasCredentials: true, connected: true, lastSyncAt: state.syncedAt, running: false }),
+    status: async () => ({ hasCredentials: true, connected: true, lastSyncAt: state.syncedAt, running: false, backfill: state.backfill }),
     getCachedInsights: async () => ({ success: false }),
     getInsights: async () => ({ success: true }),
     exportUrl: () => '/api/export?x',
@@ -34,7 +41,7 @@ async function shell(t, api = {}) {
     ...api,
   };
   UI.registerTab('home', {
-    async load() { if (state.fail) throw new Error(state.fail); return null; },
+    async load(_api, ctx) { state.loads.push(ctx.date); state.ctx = ctx; if (state.fail) throw new Error(state.fail); return null; },
     render(root, _data, ctx) { root.append(UI.infoButton('X', 'x', ctx.openInfo)); },
   });
   t.mock.method(globalThis, 'setTimeout', () => 0); // no polling by itself
@@ -196,4 +203,141 @@ test('a backup warning is shown on the page and in the dialog, beside the newest
   await settle();
   assert.match($('backup-state').textContent, /2\.5 MB/);
   assert.match($('backup-message').textContent, /Backup warning: much smaller/);
+});
+
+// Choose a date in the header, as its calendar does: the field has the focus.
+async function choose({ $ }, value) {
+  $('date-input').focus();
+  $('date-input').value = value;
+  await $('date-input').fire('change');
+  await settle();
+}
+const tomorrow = () => new Date(Date.now() + 86400000).toLocaleDateString('en-CA');
+
+test('the page has a labelled date field and a Latest button, without inline styles', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../public/index.html'), 'utf8');
+  assert.match(html, /<input type="date" id="date-input" aria-label="Day shown"[^>]*>/);
+  assert.match(html, /<button class="btn-ghost" type="button" id="date-latest"[^>]*disabled>Latest<\/button>/);
+  assert.doesNotMatch(html, /style=/);
+});
+
+test('choosing a date reloads with it, and Latest clears it', async (t) => {
+  const page = await shell(t);
+  const { $, state } = page;
+  assert.deepEqual(state.loads, [null]);
+  assert.equal($('date-latest').disabled, true);
+  assert.equal($('date-input').getAttribute('max'), new Date().toLocaleDateString('en-CA'));
+  await choose(page, '2026-06-07');
+  assert.deepEqual(state.loads, [null, '2026-06-07']);
+  assert.equal($('date-latest').disabled, false);
+  assert.equal($('date-input').value, '2026-06-07');
+  await $('date-latest').click();
+  await settle();
+  assert.deepEqual(state.loads, [null, '2026-06-07', null]);
+  assert.equal($('date-latest').disabled, true);
+  assert.equal($('date-input').value, '');
+  // A disabled button cannot keep the focus.
+  assert.equal(page.doc.activeElement, $('date-input'));
+});
+
+test('a future, impossible or empty date is ignored and the field put back', async (t) => {
+  const page = await shell(t);
+  const { $, state } = page;
+  await choose(page, '2026-06-07');
+  for (const value of [tomorrow(), '2999-01-01', '0002-06-07', '2026-02-30', '']) {
+    await choose(page, value);
+    assert.equal($('date-input').value, '2026-06-07', value);
+  }
+  assert.deepEqual(state.loads, [null, '2026-06-07']);
+});
+
+test('today can be chosen, and choosing the shown date again loads nothing', async (t) => {
+  const page = await shell(t);
+  const today = new Date().toLocaleDateString('en-CA');
+  await choose(page, today);
+  await choose(page, today);
+  assert.deepEqual(page.state.loads, [null, today]);
+});
+
+test('a half-typed date is committed on Enter or on leaving, not while typing', async (t) => {
+  const { $, state } = await shell(t);
+  const input = $('date-input');
+  const type = async (value) => {
+    input.focus();
+    await input.fire('keydown', { key: '2' });
+    input.value = value;
+    await input.fire('change');
+    await settle();
+  };
+  await type('2002-06-07');
+  assert.deepEqual(state.loads, [null]);
+  assert.equal(input.value, '2002-06-07');
+  await input.fire('keydown', { key: 'Enter' });
+  await settle();
+  assert.deepEqual(state.loads, [null, '2002-06-07']);
+  await type('2026-06-01');
+  await input.fire('blur');
+  await settle();
+  assert.deepEqual(state.loads, [null, '2002-06-07', '2026-06-01']);
+  // After pointing at the field again, a pick counts at once.
+  await input.fire('keydown', { key: '2' });
+  await input.fire('pointerdown');
+  input.value = '2026-06-02';
+  await input.fire('change');
+  await settle();
+  assert.equal(state.loads.at(-1), '2026-06-02');
+});
+
+test('a redraw keeps the date and leaves a half-typed one in the field', async (t) => {
+  const page = await shell(t);
+  const { $, state, poll } = page;
+  await choose(page, '2026-06-07');
+  await $('date-input').fire('keydown', { key: '2' });
+  $('date-input').value = '0002-06-07';
+  await poll();
+  assert.equal(state.loads.at(-1), '2026-06-07');
+  assert.equal($('date-input').value, '0002-06-07');
+});
+
+test('a tab can set the date; its context follows at once', async (t) => {
+  const { $, state } = await shell(t);
+  const { ctx } = state;
+  const first = ctx.setDate('2026-06-07');
+  assert.equal(ctx.date, '2026-06-07');
+  await first;
+  assert.equal($('date-input').value, '2026-06-07');
+  await ctx.setDate(tomorrow());
+  assert.equal(ctx.date, '2026-06-07');
+  await ctx.setDate(null);
+  assert.equal(ctx.date, null);
+  assert.equal($('date-latest').disabled, true);
+});
+
+test('backfill reaching into the range before a past date redraws it', async (t) => {
+  const page = await shell(t);
+  const { state } = page;
+  const poll = async () => { await page.$('refresh-btn').click(); await settle(); };
+  state.backfill = { done: false, oldest: '2025-01-01' };
+  await poll();
+  await choose(page, '2024-06-30'); // 30 days back from here is not fetched yet
+  const before = state.loads.length;
+  state.backfill = { done: false, oldest: '2024-06-15' };
+  await poll();
+  assert.equal(state.loads.length, before + 1);
+});
+
+test('the score dialog asks for the shown date; settings does not', async (t) => {
+  const asked = [];
+  const page = await shell(t, {
+    getCachedInsights: async (query) => { asked.push(query); return { success: true, data: null }; },
+    getSettings: async () => ({}),
+  });
+  const { $ } = page;
+  const info = async () => { await $('view').querySelector('button').click(); await settle(); };
+  await info();
+  await choose(page, '2026-06-07');
+  await info();
+  await $('settings-btn').click();
+  await settle();
+  assert.deepEqual(asked, [{ days: 1, date: null }, { days: 1, date: '2026-06-07' }, { days: 1, date: null }]);
 });

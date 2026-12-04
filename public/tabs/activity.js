@@ -75,14 +75,16 @@
   }
 
   UI.registerTab('activity', {
-    async load(api, { days }) {
-      const [trends, heat] = await Promise.all([UI.ok(api.getTrends({ days })), UI.ok(api.getHeatmap({ days }))]);
+    async load(api, { days, date }) {
+      const [trends, heat] = await Promise.all([
+        UI.ok(api.getTrends({ days, date })), UI.ok(api.getHeatmap({ days, date })),
+      ]);
       return { metrics: trends.metrics, heat: heat.days };
     },
     render(root, { metrics, heat }, ctx) {
       const has = (r) => [r.steps, r.distanceM, r.totalKcal, r.sedentaryMin, r.activeMinutes, r.azmTotal].some((v) => v != null);
       if (!metrics.some(has) && !heat.length) {
-        root.append(UI.emptyState('No activity data yet',
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No activity data yet',
           'Steps, distance, calories and active time appear here after your tracker has synced.',
           { big: true, icon: '👣' }));
         return;

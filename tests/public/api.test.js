@@ -94,3 +94,30 @@ test('backup calls', async () => {
   await api.createBackup();
   assert.deepEqual(seen, [['/api/backup', undefined, undefined], ['/api/backup', 'POST', 'application/json']]);
 });
+
+const GETTERS = [
+  ['getCachedInsights', { days: 7 }, '/api/insights?days=7'],
+  ['getTrends', { days: 7 }, '/api/trends?days=7'],
+  ['getSleep', { days: 7 }, '/api/sleep?days=7'],
+  ['getTraining', { days: 'all' }, '/api/training?days=all'],
+  ['getWorkouts', { limit: 10, offset: 20 }, '/api/workouts?limit=10&offset=20'],
+  ['getHeatmap', { days: 7 }, '/api/heatmap?days=7'],
+  ['getBody', { days: 7 }, '/api/body?days=7'],
+];
+
+test('every dated getter adds the date, and only when one is set', async () => {
+  for (const [name, query, url] of GETTERS) {
+    for (const [date, suffix] of [['2026-06-07', '&date=2026-06-07'], [null, ''], [undefined, ''], ['', '']]) {
+      const { calls, api } = fake();
+      await api[name]({ ...query, date });
+      assert.deepEqual(calls.map((c) => c.url), [url + suffix], `${name} with ${date}`);
+    }
+  }
+});
+
+test('a sync then read keeps the date, and the date is encoded', async () => {
+  const { calls, api } = fake();
+  await api.getInsights({ days: 7, date: '2026-06-07' });
+  await api.getSleep({ days: 7, date: 'a&b' });
+  assert.deepEqual(calls.map((c) => c.url), ['/api/sync', '/api/insights?days=7&date=2026-06-07', '/api/sleep?days=7&date=a%26b']);
+});

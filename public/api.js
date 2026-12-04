@@ -10,7 +10,10 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const days = (value) => `?days=${encodeURIComponent(value)}`;
-    const getCachedInsights = ({ days: n }) => call('/api/insights' + days(n));
+    // The day that a view ends on; without one the server shows the latest.
+    const asOf = (date) => (date ? `&date=${encodeURIComponent(date)}` : '');
+    const view = (path) => ({ days: n, date }) => call(path + days(n) + asOf(date));
+    const getCachedInsights = view('/api/insights');
 
     return {
       status: () => call('/api/status'),
@@ -24,12 +27,12 @@
       saveSettings: (settings) => call('/api/settings', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
       }),
-      getTrends: ({ days: n }) => call('/api/trends' + days(n)),
-      getSleep: ({ days: n }) => call('/api/sleep' + days(n)),
-      getTraining: ({ days: n }) => call('/api/training' + days(n)),
-      getWorkouts: ({ limit, offset }) => call(`/api/workouts?limit=${limit}&offset=${offset}`),
-      getHeatmap: ({ days: n }) => call('/api/heatmap' + days(n)),
-      getBody: ({ days: n }) => call('/api/body' + days(n)),
+      getTrends: view('/api/trends'),
+      getSleep: view('/api/sleep'),
+      getTraining: view('/api/training'),
+      getWorkouts: ({ limit, offset, date }) => call(`/api/workouts?limit=${limit}&offset=${offset}${asOf(date)}`),
+      getHeatmap: view('/api/heatmap'),
+      getBody: view('/api/body'),
       getDay: ({ date }) => call(`/api/day?date=${encodeURIComponent(date)}`),
       getHeartRhythm: () => call('/api/heart-rhythm'),
       getEcg: ({ id }) => call(`/api/heart-rhythm/ecg?id=${encodeURIComponent(id)}`),

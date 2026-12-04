@@ -8,6 +8,7 @@
     { key: 'peak', name: 'Peak', cls: 'c-peak', pattern: 'dots' },
   ];
   let offset = 0; // the workout page, kept across redraws
+  let shownDate = null; // the date that page belongs to
   const pageRequest = UI.latestOnly();
 
   function loadCards(rows, ctx) {
@@ -87,6 +88,7 @@
     const zones = (z) => (z ? [z.light, z.moderate, z.vigorous, z.peak].map((v) => (v == null ? '—' : v)).join(' / ') : '—');
 
     let drawn = at;
+    const { date } = ctx;
     const draw = ({ total, workouts }) => {
       const page = UI.pageInfo(total, PAGE, drawn);
       const button = (id, text, enabled, step) => {
@@ -118,9 +120,10 @@
     card.append(error);
     // A reply that a later click has overtaken is dropped.
     async function go(next, focusId) {
+      if (ctx.date !== date) return; // this card is about to be replaced
       const current = pageRequest();
       offset = next; // at once, so that a redraw meanwhile loads this page
-      const res = await ctx.api.getWorkouts({ limit: PAGE, offset: next });
+      const res = await ctx.api.getWorkouts({ limit: PAGE, offset: next, date });
       if (!current()) return;
       error.hidden = res.success !== false;
       error.textContent = res.success === false ? res.message : '';
@@ -138,21 +141,26 @@
   }
 
   UI.registerTab('training', {
-    async load(api, { days }) {
+    async load(api, { days, date = null }) {
+      if (date !== shownDate) { // another day has other pages
+        shownDate = date;
+        offset = 0;
+        pageRequest(); // drops a page still on its way
+      }
       const at = offset;
       const [rows, insights, workouts] = await Promise.all([
-        UI.ok(api.getTraining({ days })), UI.ok(api.getCachedInsights({ days: 1 })),
-        UI.ok(api.getWorkouts({ limit: PAGE, offset: at })),
+        UI.ok(api.getTraining({ days, date })), UI.ok(api.getCachedInsights({ days: 1, date })),
+        UI.ok(api.getWorkouts({ limit: PAGE, offset: at, date })),
       ]);
       if (workouts.total && at >= workouts.total) {
         offset = 0;
-        return { rows, insights, at: 0, workouts: await UI.ok(api.getWorkouts({ limit: PAGE, offset: 0 })) };
+        return { rows, insights, at: 0, workouts: await UI.ok(api.getWorkouts({ limit: PAGE, offset: 0, date })) };
       }
       return { rows, insights, at, workouts };
     },
     render(root, { rows, insights, workouts, at = offset }, ctx) {
       if (!rows.length && !workouts.total) {
-        root.append(UI.emptyState('No training data yet',
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No training data yet',
           'Daily load, heart rate zones, workouts and your fitness estimate appear here after your tracker has synced.',
           { big: true, icon: '⚡' }));
         return;

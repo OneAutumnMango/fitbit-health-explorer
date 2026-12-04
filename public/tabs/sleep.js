@@ -221,12 +221,12 @@
   }
 
   UI.registerTab('sleep', {
-    load: (api, { days }) => UI.ok(api.getSleep({ days })),
+    load: (api, { days, date }) => UI.ok(api.getSleep({ days, date })),
     render(root, sleep, ctx) {
       const { nights, averages, regularity, spo2Night, skinTemp, timeline: stageTimeline } = sleep;
       const main = nights.filter((n) => n.start);
       if (!nights.length && !skinTemp.length && !regularity.days.length) {
-        root.append(UI.emptyState('No sleep recorded in this range',
+        root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No sleep recorded in this range',
           'Wear your tracker overnight. Your sleep timeline, stages, efficiency, regularity, overnight SpO₂ and skin temperature will then appear here.',
           { big: true, icon: '☾' }));
         return;

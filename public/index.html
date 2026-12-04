@@ -31,6 +31,8 @@
           <option value="365">Last 365 days</option>
           <option value="all">All</option>
         </select>
+        <input type="date" id="date-input" aria-label="Day shown" min="1970-01-01" data-tip="Show your data as of this day." />
+        <button class="btn-ghost" type="button" id="date-latest" data-tip="Go back to the newest data." disabled>Latest</button>
         <button class="btn-ghost" type="button" id="export-btn" data-tip="Download your data as CSV or JSON, or back it up.">Export</button>
         <button class="btn-ghost" type="button" id="settings-btn" data-tip="Your details used by the scores, such as sex, waist and sleep need.">Settings</button>
         <button class="btn-ghost icon-btn" type="button" id="theme-toggle" aria-label="Toggle light / dark">🌙</button>
