@@ -173,10 +173,10 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 
 Rules: `D` is the newest date ≤ `end` with `restingHr`; null if none or `D < addDays(end,-1)`. Tested days are `D-1` and `D`; baseline is the median `restingHr` of `[D-91, D-2]`, at least 7. `alert` if both are ≥ baseline+4, else `warning` if both ≥ +3, else `normal`; `level` null if `D-1` is missing or the baseline is too short. Context: `z` against mean and sample SD of `[D-30, D-1]`, at least 14, one decimal, null if SD is 0.
 
-- [ ] **Step 1: Failing tests**: baseline 60 with last two `64,64` → alert; `63,66` → warning; `66,62` → normal; 6 baseline days → level null, `baselineNights 6`; missing `D-1` → null level; newest resting HR 3 days before `end` → null result; a high HRV z alone changes no level; records after `end` ignored. `compare` no longer returns a resting-HR headline (the sleep one stays).
-- [ ] **Step 2:** `NT tests/core` → FAIL.
-- [ ] **Step 3: Implement**; remove `HR_HIGH_BPM`/`HR_MIN_DAYS` rule and update the header comment.
-- [ ] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute the vitals watch"`
+- [x] **Step 1: Failing tests**: baseline 60 with last two `64,64` → alert; `63,66` → warning; `66,62` → normal; 6 baseline days → level null, `baselineNights 6`; missing `D-1` → null level; newest resting HR 3 days before `end` → null result; a high HRV z alone changes no level; records after `end` ignored. `compare` no longer returns a resting-HR headline (the sleep one stays).
+- [x] **Step 2:** `NT tests/core` → FAIL.
+- [x] **Step 3: Implement**; remove `HR_HIGH_BPM`/`HR_MIN_DAYS` rule and update the header comment.
+- [x] **Step 4:** → PASS. **Step 5:** `git commit -m "feat: compute the vitals watch"`
 
 ### Task 9: Vitals watch on Recovery and Home
 
