@@ -4,8 +4,10 @@ services:
   health:
     build: .
     user: "${UID:-1000}:${GID:-1000}"
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-8080}:8080"]
-    volumes: ["${DATA_PATH:-./data}:/data"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
     env_file:
       - path: .env
         required: false
@@ -14,5 +16,5 @@ services:
       HOST: 0.0.0.0
       PORT: "8080"
       DATA_DIR: /data
-      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:${HOST_PORT:-8080}/oauth/callback}
-    restart: ${RESTART_POLICY:-unless-stopped}
+      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:8080/oauth/callback}
+    restart: unless-stopped

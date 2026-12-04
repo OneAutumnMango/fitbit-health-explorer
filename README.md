@@ -203,18 +203,15 @@ cannot write to it. The container runs as user 1000. If yours differs, start wit
 | `ALLOWED_HOSTS` | none | Extra host names or addresses the dashboard is reached by, comma separated |
 | `SYNC_INTERVAL_MINUTES` | `60` | Time between syncs (5 to 1440) |
 | `BACKFILL_STEP_DELAY_SECONDS` | `1` | Pause between history fetch steps (0 to 3600) |
-| `BIND_ADDRESS`, `HOST_PORT` | `127.0.0.1`, `8080` | Compose: where the dashboard is published |
-| `DATA_PATH` | `./data` | Compose: host folder for the data |
 | `UID`, `GID` | `1000` | Compose: user the container runs as |
-| `RESTART_POLICY` | `unless-stopped` | Compose: restart policy |
 | `BACKUP_ENABLED` | `true` | `false` turns off nightly backups |
 | `BACKUP_TIME` | `03:00` | Time of the nightly backup, `HH:MM` |
 | `BACKUP_KEEP` | `3` | Newest backups to keep (at least 1) |
 | `BACKUP_KEEP_WEEKLY` | `4` | Also keep the newest of this many earlier weeks; `0` for none |
 | `BACKUP_DIR` | `backups` in the data folder | Where backups go. With Compose this is a path inside the container, so it needs its own volume if outside `/data` |
 
-To reach the dashboard from your LAN, set `BIND_ADDRESS=0.0.0.0` in `.env`
-and list the name or address you browse to in `ALLOWED_HOSTS`
+To reach the dashboard from your LAN, change the port line in `docker-compose.yml` to
+`"8080:8080"`, and list the name or address you browse to in `ALLOWED_HOSTS`
 (for example `ALLOWED_HOSTS=nas.local,192.168.1.5`).
 
 The server answers only requests whose `Host` is `localhost`, `127.0.0.1`, `[::1]`
