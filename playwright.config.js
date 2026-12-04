@@ -9,6 +9,9 @@ const url = `http://127.0.0.1:${PORT}`;
 module.exports = defineConfig({
   testDir: 'e2e',
   forbidOnly: !!process.env.CI,
+  // One test opens every tab: leave room for a slow CI runner.
+  timeout: 120000,
+  expect: { timeout: 15000 },
   reporter: 'list',
   use: { baseURL: url },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
