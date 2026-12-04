@@ -624,3 +624,38 @@ test('the empty Body tab mentions body fat too', (t) => {
   assert.match(doc.body.textContent, /No weight or body fat recorded in this range/);
   assert.match(doc.body.textContent, /body fat appears here/i);
 });
+
+test('info shows one card at a time, chosen by its sub-tab', (t) => {
+  const doc = install(t);
+  window.INFO_CONTENT = {
+    stats: { x: { title: 'X', label: '', what: '', how: [], inputs: '', limits: [], refs: [] } },
+    references: [{ n: 1, title: 'R' }], heartRhythm: ['h'],
+  };
+  load('tabs/info.js');
+  const info = UI.getTab('info');
+  const draw = () => {
+    const root = doc.createElement('div');
+    doc.body.replaceChildren(root);
+    info.render(root, { settings: null, detail: {} }, { openSettings() {} });
+  };
+  const $ = (id) => doc.getElementById(id);
+  const shown = () => ['x', 'heart-rhythm', 'references'].filter((key) => !$(`info-${key}`).hidden);
+  const current = () => doc.body.querySelectorAll('a[aria-current]').map((a) => a.getAttribute('href'));
+
+  draw();
+  assert.deepEqual(shown(), ['x']);
+  assert.deepEqual(current(), ['#info/x']);
+
+  info.reveal('heart-rhythm');
+  assert.deepEqual(shown(), ['heart-rhythm']);
+  assert.deepEqual(current(), ['#info/heart-rhythm']);
+
+  info.reveal('ref-1'); // a reference number opens the list holding it
+  assert.deepEqual(shown(), ['references']);
+
+  draw(); // a redraw keeps the card
+  assert.deepEqual(shown(), ['references']);
+
+  info.reveal('nothing');
+  assert.deepEqual(shown(), ['references']);
+});

@@ -45,8 +45,30 @@
     ]);
   }
 
+  // The sub-tabs: one section is on screen at a time, kept across redraws.
+  let cards = []; // { key, link, node }
+  let nav = null;
+  let selected = null;
+  function select(key) {
+    selected = key;
+    for (const card of cards) {
+      card.node.hidden = card.key !== key;
+      if (card.key === key) card.link.setAttribute('aria-current', 'true');
+      else card.link.removeAttribute('aria-current');
+    }
+  }
+
   UI.registerTab('info', {
     offline: true,
+    // Show the card that '#info/<id>' is in. Returns what to scroll into view
+    // in place of the card, so that the sub-tabs stay on screen.
+    reveal(id) {
+      const reference = id.startsWith('ref-');
+      const key = reference ? 'references' : id;
+      if (!cards.some((card) => card.key === key)) return null;
+      select(key);
+      return reference ? null : nav;
+    },
     // The settings and latest inputs are extras: the page stands without them.
     async load(api) {
       const [settings, insights] = await Promise.all([api.getSettings(), api.getCachedInsights({ days: 1 })]);
@@ -61,14 +83,20 @@
       const { stats, references, heartRhythm } = window.INFO_CONTENT;
       const titles = [...Object.entries(stats).map(([key, info]) => [key, info.title]),
         ['heart-rhythm', 'Heart rhythm data'], ['references', 'References']];
+      const sections = [
+        ...Object.entries(stats).map(([key, info]) => entry(key, info, data, ctx)),
+        section('heart-rhythm', 'Heart rhythm data', [list(heartRhythm)]),
+        section('references', 'References', [h('ol', { class: 'references' }, references.map(reference))]),
+      ];
+      cards = titles.map(([key, title], i) => ({
+        key, link: h('a', { href: `#info/${key}`, text: title }), node: sections[i],
+      }));
+      nav = h('ul', { class: 'info-toc', 'aria-label': 'Info topics' }, cards.map((card) => h('li', {}, [card.link])));
+      select(cards.some((card) => card.key === selected) ? selected : cards[0].key);
       root.append(
         h('p', { class: 'chart-unit', text: 'These are wellness estimates, not medical advice. A missing input gives no score.' }),
-        h('ul', { class: 'info-toc' }, titles.map(([key, title]) => h('li', {}, [h('a', { href: `#info/${key}`, text: title })]))),
-        h('div', { class: 'stack' }, [
-          ...Object.entries(stats).map(([key, info]) => entry(key, info, data, ctx)),
-          section('heart-rhythm', 'Heart rhythm data', [list(heartRhythm)]),
-          section('references', 'References', [h('ol', { class: 'references' }, references.map(reference))]),
-        ]),
+        nav,
+        h('div', {}, sections),
       );
     },
   });

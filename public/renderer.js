@@ -91,8 +91,11 @@
   function jumpToSection() {
     const target = jump && $(`${tab}-${jump}`);
     if (!target) return;
+    // A tab with sub-tabs shows the section first.
+    const anchor = UI.getTab(tab)?.reveal?.(jump);
     jump = null;
-    target.scrollIntoView();
+    if (anchor) anchor.scrollIntoView({ block: 'nearest' });
+    else target.scrollIntoView();
     target.focus({ preventScroll: true });
   }
   const title = () => h('h2', { class: 'page-title', text: UI.TABS.find((t) => t.id === tab).label });
