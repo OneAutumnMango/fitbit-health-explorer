@@ -7,7 +7,7 @@ const formulas = require('./formulas');
 const { computeBaselines, addDays } = require('./baselines');
 const { dayBounds } = require('./dates');
 
-const SCORE_VERSION = 2;
+const SCORE_VERSION = 3;
 // The furthest a score looks back: HRV status uses 7 + 60 days.
 const SCORE_REACH_DAYS = 66;
 const RESTING_HR_MAX_AGE_DAYS = 30;
@@ -32,7 +32,8 @@ function median(values) {
 }
 
 // The `count` "noon to noon" days ending on `date`, oldest first: 1440 booleans
-// (asleep) each, or null for a day whose window no non-nap session overlaps.
+// (asleep) each, or null for a day whose window holds no non-nap session's
+// larger part, so that the end of a night running past noon is not a day's data.
 // Naps still count as asleep minutes. Every day is the 24 hours before local
 // noon, so DST does not change its length.
 function sleepDays(sessions, date, timeZone, boundsOf = dayBounds, count = SRI_DAYS) {
@@ -46,7 +47,8 @@ function sleepDays(sessions, date, timeZone, boundsOf = dayBounds, count = SRI_D
   return datesFrom(addDays(date, 1 - count), date).map((day) => {
     const noon = Date.parse(boundsOf(day, timeZone)[1]) - 12 * 60 * MINUTE;
     const first = noon - DAY_MINUTES * MINUTE;
-    if (!nights.some(([start, end]) => start < noon && end > first)) return null;
+    const inWindow = ([start, end]) => Math.min(end, noon) - Math.max(start, first) > (end - start) / 2;
+    if (!nights.some(inWindow)) return null;
     const asleep = new Array(DAY_MINUTES).fill(false);
     for (const [start, end] of spans) {
       const from = Math.max(0, Math.ceil((start - first) / MINUTE));
@@ -142,6 +144,7 @@ function fitnessFor({ settings, range }, date) {
     value: value == null ? null : Math.round(value),
     range: range95 && { low: Math.round(range95.low), high: Math.round(range95.high) },
     vo2: round1(vo2),
+    vo2Range: vo2 == null ? null : (({ low, high }) => ({ low: round1(low), high: round1(high) }))(formulas.vo2Range(vo2, sex)),
     restingHr,
     restingHrDays: readings.length,
     age,

@@ -166,6 +166,12 @@ function fitnessAge(vo2, sex) {
   return clamp(age, FITNESS_AGE_MIN, FITNESS_AGE_MAX);
 }
 
+// The estimate plus and minus its standard error.
+function vo2Range(vo2, sex) {
+  if (!isNum(vo2) || !isSex(sex)) return null;
+  return { low: vo2 - VO2_SEE[sex], high: vo2 + VO2_SEE[sex] };
+}
+
 // Higher VO2 means a younger fitness age, so +SEE gives the low end.
 function fitnessAgeRange(vo2, sex) {
   if (!isNum(vo2) || !isSex(sex)) return null;
@@ -217,5 +223,5 @@ function recoveryScore({ record, baselines, weights = DEFAULT_RECOVERY_WEIGHTS }
 
 module.exports = {
   hrvStatus, sleepScore, sleepRegularity, trimp, tanakaMaxHr, loadGauge, ewma,
-  paIndex, vo2Peak, fitnessAge, fitnessAgeRange, recoveryScore, DEFAULT_RECOVERY_WEIGHTS,
+  paIndex, vo2Peak, fitnessAge, fitnessAgeRange, vo2Range, recoveryScore, DEFAULT_RECOVERY_WEIGHTS,
 };

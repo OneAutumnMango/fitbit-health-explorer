@@ -231,3 +231,23 @@ test('three years with minute heart rate recompute in under 60 s', () => {
   console.log(`recomputed ${count} days in ${seconds.toFixed(1)} s`);
   assert.ok(seconds < 60);
 });
+
+test('a night running past noon does not give the next day data', () => {
+  const previous = addDays(DATE, -1);
+  const long = {
+    date: previous, nap: false, stageTimeline: [], start: `${addDays(DATE, -2)}T23:00:00Z`, end: `${previous}T13:00:00Z`,
+  };
+  const days = sleepDays([long], DATE, 'UTC');
+  assert.deepEqual(days.map(Boolean), [false, false, false, false, false, true, false]);
+  assert.equal(SCORE_VERSION, 3);
+});
+
+test('the VO2peak estimate carries its range', () => {
+  const s = freshStore();
+  s.setSetting('profile', { age: 40 });
+  s.updateSettings({ sex: 'male', waistCm: 85, paFrequency: 2, paDuration: 1.5, paIntensity: 5 });
+  s.upsertDailyMetric(DATE, { restingHr: 60 });
+  const fit = computeAndSaveScores(s, DATE).detail.fitnessAge;
+  assert.equal(fit.vo2Range.low, Math.round((fit.vo2 - 5.7) * 10) / 10);
+  assert.equal(fit.vo2Range.high, Math.round((fit.vo2 + 5.7) * 10) / 10);
+});
