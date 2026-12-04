@@ -80,6 +80,15 @@ test('seeded data has nothing in the future and no atrial fibrillation', (t) => 
   }
 });
 
+test('today has heart rate and a load even in its first minute', (t) => {
+  for (const iso of ['2026-06-15T00:00:00Z', '2026-06-15T00:00:59Z']) {
+    const store = seeded(t, new Date(iso), 'UTC');
+    const today = store.exportAll().intradayHr.filter((r) => r.minute >= '2026-06-15');
+    assert.deepEqual(today.map((r) => r.minute), ['2026-06-15T00:00Z'], iso);
+    assert.notEqual(store.getScores('2026-06-15').load, null, iso);
+  }
+});
+
 test('the same now gives the same data', (t) => {
   const [a, b] = [seeded(t), seeded(t)].map((store) => {
     const { sync, ...rest } = store.exportAll();

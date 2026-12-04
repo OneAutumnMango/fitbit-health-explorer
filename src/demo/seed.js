@@ -130,7 +130,10 @@ function samples(rand, days, now, sessions, workouts, restingHr) {
       sedentaryMin: 0, activeMinutes: { LIGHT: 0, MODERATE: 0, VIGOROUS: 0 }, bpm: [], minutes: 0 };
     const charging = start + 19 * HOUR + Math.floor(rand() * 90) * MINUTE; // off the wrist
     let walking = 0;
-    for (let at = start; at < Math.min(end, now - MINUTE + 1); at += MINUTE) {
+    // Whole minutes up to now. Today always has its first one, or just after
+    // midnight there would be no load.
+    const until = Math.max(start + 1, Math.min(end, now - MINUTE + 1));
+    for (let at = start; at < until; at += MINUTE) {
       const stage = asleep.get(at);
       const workout = exercising.get(at);
       day.minutes++;
