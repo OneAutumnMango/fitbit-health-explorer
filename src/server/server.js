@@ -250,6 +250,7 @@ function createServer({ config, store, auth, scheduler, publicDir, backups: give
     },
     '/api/body': (query) => data(queries.bodyView(store, view(query))),
     '/api/training': (query) => data(queries.trainingView(store, view(query))),
+    '/api/long-term': (query) => data(queries.longTermView(store, { date: asOf(query), timeZone: timeZone() })),
     '/api/workouts': (query) => data(queries.workoutsView(store, {
       limit: parseCount(query, 'limit', { fallback: 50, min: 1, max: MAX_WORKOUTS }),
       offset: parseCount(query, 'offset', { fallback: 0, min: 0 }),

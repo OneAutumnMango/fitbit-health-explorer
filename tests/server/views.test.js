@@ -288,3 +288,74 @@ test('date: anything but a real date is 400 on every listed route', async (t) =>
     }
   }
 });
+
+const longTerm = async (get, query = '') => {
+  const r = await get(`/api/long-term${query}`);
+  assert.equal(r.status, 200, query);
+  return (await r.json()).data;
+};
+
+test('long-term: an empty store, and a bad date', async (t) => {
+  const { get } = await start(t);
+  assert.deepEqual(await longTerm(get), {
+    end: null, workDays: [1, 2, 3, 4, 5], weeks: [], months: [], monthChange: {}, weekdays: [],
+  });
+  for (const value of ['junk', '2026-02-30', '']) {
+    assert.equal((await get(`/api/long-term?date=${value}`)).status, 400, value);
+  }
+});
+
+test('long-term: every row field is read from the store, in local time', async (t) => {
+  const { get, store } = await start(t);
+  store.setSetting('timeZone', 'America/New_York'); // UTC-4 in June
+  store.setSetting('workDays', [5, 1]);
+  // Four nights ending on Saturdays, 23:00 to 07:00 local.
+  for (const date of ['2026-06-06', '2026-06-13', '2026-06-20', '2026-06-27']) {
+    store.upsertSleepSessions([{
+      start: `${date}T03:00:00Z`, end: `${date}T11:00:00Z`, durationMin: 480, asleepMin: 432, stages: {}, nap: false,
+    }], 'America/New_York');
+    store.upsertDailyMetric(date, { steps: 100, restingHr: 60, hrv: 40, azmTotal: 5 });
+    store.saveScores(date, { load: 8, recovery: 50, sleep: 90 });
+    store.upsertBody([{ ts: `${date}T12:00:00Z`, weightKg: 90 }, { ts: `${date}T23:00:00Z`, weightKg: 80 }]);
+  }
+  // A nap-only date has no bedtime, wake or time asleep.
+  store.upsertSleepSessions([{
+    start: '2026-06-28T17:00:00Z', end: '2026-06-28T18:00:00Z', durationMin: 60, asleepMin: 50, stages: {}, nap: true,
+  }], 'America/New_York');
+  const data = await longTerm(get);
+  assert.equal(data.end, '2026-06-28');
+  assert.deepEqual(data.workDays, [5, 1]);
+  const saturday = data.weekdays.find((w) => w.weekday === 6);
+  assert.deepEqual(saturday.values, {
+    steps: 100, asleepMin: 432, restingHr: 60, hrv: 40, azm: 5, load: 8,
+    bedtime: 1380, wake: 420, efficiency: 90, sleepScore: 90, recovery: 50,
+  });
+  const sunday = data.weekdays.find((w) => w.weekday === 0);
+  assert.deepEqual([sunday.counts.asleepMin, sunday.counts.bedtime, sunday.counts.wake], [0, 0, 0]);
+  assert.equal(data.months.at(-1).counts.weight, 4);
+  assert.equal(data.months.at(-1).counts.asleepMin, 4);
+  assert.equal(data.weeks.length, 26);
+
+  // A past date reads nothing later.
+  const past = await longTerm(get, '?date=2026-06-13');
+  assert.equal(past.end, '2026-06-13');
+  assert.equal(past.months.at(-1).counts.steps, 2);
+  assert.equal(past.months.at(-1).counts.weight, 2);
+  assert.equal(past.weekdays.find((w) => w.weekday === 6).counts.asleepMin, 2);
+});
+
+test('long-term: today\'s steps are left out, its resting heart rate is not', async (t) => {
+  const { get, store } = await start(t);
+  store.upsertDailyMetric(new Date().toISOString().slice(0, 10), { steps: 100, restingHr: 60 });
+  const { counts } = (await longTerm(get)).months.at(-1);
+  assert.deepEqual([counts.steps, counts.restingHr], [0, 1]);
+});
+
+test('long-term: a weighing on the first local day of the oldest month counts', async (t) => {
+  const { get, store } = await start(t);
+  store.setSetting('timeZone', 'Pacific/Auckland'); // UTC+12 in July
+  store.upsertBody([{ ts: '2025-06-30T13:00:00Z', weightKg: 80 }]);
+  store.upsertDailyMetric('2026-06-01', { steps: 1 });
+  const first = (await longTerm(get)).months[0];
+  assert.deepEqual([first.month, first.counts.weight], ['2025-07', 1]);
+});

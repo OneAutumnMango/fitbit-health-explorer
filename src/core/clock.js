@@ -2,11 +2,16 @@
 // 23:30 and 00:30 are one hour apart.
 
 const DAY = 1440;
+const formats = new Map(); // by time zone: constructing one is slow
 
 function clockMinutes(instant, timeZone = 'UTC') {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric',
-  }).formatToParts(new Date(instant)).map((p) => [p.type, p.value]));
+  if (!formats.has(timeZone)) {
+    formats.set(timeZone, new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric',
+    }));
+  }
+  const parts = Object.fromEntries(formats.get(timeZone)
+    .formatToParts(new Date(instant)).map((p) => [p.type, p.value]));
   return Number(parts.hour) * 60 + Number(parts.minute);
 }
 

@@ -7,6 +7,8 @@ const { localDate, dayBounds } = require('./dates');
 const formulas = require('./formulas');
 const { sleepTiming } = require('./sleep-timing');
 const { sleepDays } = require('./scoring');
+const { clockMinutes } = require('./clock');
+const { periodTrends, weekdayStats, monthsEnding, MONTHS } = require('./long-term');
 const { mainSleep } = require('../sync/sync');
 
 const MINUTE = 60000;
@@ -245,6 +247,46 @@ function bodyView(store, { days, timeZone, date }) {
   };
 }
 
+// ---- long term ----
+// One row per date with anything stored in [from, to].
+function longTermRows(store, from, to, timeZone) {
+  const rows = new Map();
+  const put = (date, fields) => {
+    if (!rows.has(date)) rows.set(date, { date });
+    Object.assign(rows.get(date), fields);
+  };
+  for (const m of store.getMetricsRange(from, to)) {
+    put(m.date, { steps: m.steps, restingHr: m.restingHr, hrv: m.hrv, azm: m.azmTotal });
+  }
+  for (const s of store.getScoresRange(from, to)) {
+    put(s.date, { load: s.load, sleepScore: s.sleep, recovery: s.recovery });
+  }
+  const clock = (instant) => (instant ? clockMinutes(instant, timeZone) : null);
+  for (const n of nightsOf(store.getSleepSessions(from, to))) {
+    put(n.date, { asleepMin: n.asleepMin, efficiency: n.efficiency, bedtime: clock(n.start), wake: clock(n.end) });
+  }
+  // A day early in UTC covers every time zone. Oldest first: the last weighing wins.
+  for (const { ts, weightKg } of store.getBody(`${addDays(from, -1)}T00:00:00Z`)) {
+    if (!(weightKg > 0)) continue;
+    const date = localDate(ts, timeZone);
+    if (date >= from && date <= to) put(date, { weight: weightKg });
+  }
+  return [...rows.values()];
+}
+
+function longTermView(store, { date, timeZone, now = new Date() }) {
+  const end = latestDate(store, timeZone, date);
+  const options = { end, today: localDate(now, timeZone) };
+  // The months reach furthest back.
+  const rows = end ? longTermRows(store, `${monthsEnding(end, MONTHS)[0]}-01`, end, timeZone) : [];
+  return {
+    end,
+    workDays: store.getSettings().workDays,
+    ...periodTrends(rows, options),
+    weekdays: weekdayStats(rows, options),
+  };
+}
+
 // ---- workouts and heart rhythm ----
 // With a `date`, only those started before that local day ended.
 function workoutsView(store, { limit, offset, date, timeZone }) {
@@ -321,5 +363,5 @@ function trainingView(store, { days, timeZone, date }) {
 
 module.exports = {
   latestDate, dayView, sleepView, heatmapView, bodyView, workoutsView, heartRhythmView, ecgView, rhythmNotice,
-  trainingView,
+  trainingView, longTermView,
 };

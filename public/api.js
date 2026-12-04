@@ -30,6 +30,7 @@
       getTrends: view('/api/trends'),
       getSleep: view('/api/sleep'),
       getTraining: view('/api/training'),
+      getLongTerm: ({ date }) => call(`/api/long-term${date ? `?date=${encodeURIComponent(date)}` : ''}`),
       getWorkouts: ({ limit, offset, date }) => call(`/api/workouts?limit=${limit}&offset=${offset}${asOf(date)}`),
       getHeatmap: view('/api/heatmap'),
       getBody: view('/api/body'),

@@ -121,3 +121,11 @@ test('a sync then read keeps the date, and the date is encoded', async () => {
   await api.getSleep({ days: 7, date: 'a&b' });
   assert.deepEqual(calls.map((c) => c.url), ['/api/sync', '/api/insights?days=7&date=2026-06-07', '/api/sleep?days=7&date=a%26b']);
 });
+
+test('the long-term read, with its date only when set', async () => {
+  const { calls, api } = fake();
+  await api.getLongTerm({});
+  await api.getLongTerm({ date: null });
+  await api.getLongTerm({ date: 'a&b' });
+  assert.deepEqual(calls.map((c) => c.url), ['/api/long-term', '/api/long-term', '/api/long-term?date=a%26b']);
+});
