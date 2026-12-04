@@ -98,3 +98,24 @@ test('a date limits insights and trends to the data of that day and before', () 
   assert.equal(getCachedInsights(s, { date: '2026-06-01', timeZone: 'UTC' }), null);
   assert.equal(buildDashboardFromStore(s, 7, { date: '2026-06-01' }), null);
 });
+
+test('insights carry the vitals watch up to the shown date', () => {
+  const s = freshStore();
+  for (let i = 0; i < 12; i++) {
+    s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: i < 2 ? 70 : 60 });
+  }
+  assert.equal(getCachedInsights(s, { timeZone: 'UTC' }).vitals.level, 'alert');
+  const past = getCachedInsights(s, { date: '2026-06-20', timeZone: 'UTC' }).vitals;
+  assert.equal(past.date, '2026-06-20');
+  assert.equal(past.level, 'normal');
+});
+
+test('the vitals watch ends on the newest data, and is null without a dashboard', () => {
+  const s = freshStore();
+  for (let i = 0; i < 10; i++) s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: 60 });
+  s.upsertDailyMetric('2026-06-25', { steps: 100 });
+  assert.equal(getCachedInsights(s, { timeZone: 'UTC' }).vitals, null);
+  const empty = freshStore();
+  empty.upsertIrn([{ id: 'n', start: '2026-03-02T00:00:00Z', end: null, windows: [] }]);
+  assert.equal(getCachedInsights(empty, { now: new Date('2026-03-03T12:00:00Z') }).vitals, null);
+});

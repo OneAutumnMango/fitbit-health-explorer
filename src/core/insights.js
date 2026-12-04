@@ -4,6 +4,7 @@
 const { addDays } = require('./baselines');
 const { latestDate, rhythmNotice } = require('./queries');
 const { compare } = require('./compare');
+const { vitalsWatch } = require('./vitals');
 const { dayBounds } = require('./dates');
 
 // The daily metrics up to `date`, ascending, and where ranges over them end: on
@@ -111,6 +112,12 @@ function cachedCompare(store, asOf) {
   return newest ? compare(records, newest.date, store.getSettings().sleepNeedBaseMinutes) : null;
 }
 
+// The vitals watch for the view's end date.
+function cachedVitals(store, view) {
+  const { all, end } = metricsAsOf(store, view);
+  return vitalsWatch(all, end);
+}
+
 // Assemble the full insights payload purely from the local store (no network).
 function assembleFromStore(store, days, { date, timeZone } = {}) {
   const dashboard = buildDashboardFromStore(store, days, { date, timeZone });
@@ -119,6 +126,7 @@ function assembleFromStore(store, days, { date, timeZone } = {}) {
     dashboard,
     scores: cachedScores(store, days, date),
     compare: cachedCompare(store, date),
+    vitals: cachedVitals(store, { date, timeZone }),
     sync: store.getSyncState(),
   };
 }
@@ -130,7 +138,7 @@ function getCachedInsights(store, { days = 30, now = new Date(), date, timeZone 
   let payload = assembleFromStore(store, days, { date, timeZone });
   if (!payload) {
     if (!notice) return null;
-    payload = { dashboard: null, scores: cachedScores(store, days, date), compare: null, sync: store.getSyncState() };
+    payload = { dashboard: null, scores: cachedScores(store, days, date), compare: null, vitals: null, sync: store.getSyncState() };
   }
   payload.cached = true;
   payload.tracker = store.getSetting('tracker') ?? null;

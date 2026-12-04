@@ -11,13 +11,11 @@ const { DataStore } = require('../../src/store/db');
 const DATE = '2026-03-03'; // the window crosses a month end
 const NEED = 480;
 const SLEEP_HEADLINE = 'You slept 1h below your sleep need.';
-const HR_HEADLINE = 'Resting heart rate is 4 bpm above your 7-day average.';
 
 // A record `n` days before DATE.
 const ago = (n, fields) => ({ date: addDays(DATE, -n), ...fields });
 const daysBefore = (count, fields) => Array.from({ length: count }, (_, i) => ago(i + 1, fields));
 const headline = (records, needMin = NEED) => compare(records, DATE, needMin).headline;
-const hrCase = (days, now, before = 60) => [...daysBefore(days, { restingHr: before }), ago(0, { restingHr: now })];
 
 test('compares steps, time asleep and resting heart rate with the mean before the day', () => {
   const result = compare([
@@ -82,21 +80,8 @@ test('the sleep headline writes hours with and without minutes', () => {
   assert.equal(headline([ago(0, { sleepAsleepMin: 359.6 })]), 'You slept 2h below your sleep need.');
 });
 
-test('resting heart rate 4 bpm above a 4-day average is the headline', () => {
-  assert.equal(headline(hrCase(4, 64)), HR_HEADLINE);
-  assert.equal(headline(hrCase(4, 64.1, 60.1)), HR_HEADLINE); // not lost to floating point
-  assert.equal(headline(hrCase(7, 66.5)), 'Resting heart rate is 6.5 bpm above your 7-day average.');
-});
-
-test('3 days of resting heart rate, or 3.9 bpm, or a drop give no headline', () => {
-  assert.equal(headline(hrCase(3, 64)), null);
-  assert.equal(headline(hrCase(4, 63.9)), null);
-  assert.equal(headline(hrCase(4, 56)), null);
-});
-
-test('the sleep headline comes before the resting heart rate one', () => {
-  const records = [...daysBefore(4, { restingHr: 60 }), ago(0, { restingHr: 70, sleepAsleepMin: 420 })];
-  assert.equal(headline(records), SLEEP_HEADLINE);
+test('a raised resting heart rate is no headline: the vitals watch covers it', () => {
+  assert.equal(headline([...daysBefore(7, { restingHr: 60 }), ago(0, { restingHr: 70 })]), null);
 });
 
 function freshStore(t) {
