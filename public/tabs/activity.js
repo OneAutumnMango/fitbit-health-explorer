@@ -1,5 +1,5 @@
-// Activity: steps, the step heatmap, distance, calories and active against
-// sedentary time.
+// Activity: steps, the step heatmap, distance, calories, active against
+// sedentary time, activity intensity and zone minutes.
 (function () {
   const { h, svg } = UI;
   const HEATMAP_MAX = 366;
@@ -80,7 +80,7 @@
       return { metrics: trends.metrics, heat: heat.days };
     },
     render(root, { metrics, heat }, ctx) {
-      const has = (r) => [r.steps, r.distanceM, r.totalKcal, r.sedentaryMin, r.activeMinutes].some((v) => v != null);
+      const has = (r) => [r.steps, r.distanceM, r.totalKcal, r.sedentaryMin, r.activeMinutes, r.azmTotal].some((v) => v != null);
       if (!metrics.some(has) && !heat.length) {
         root.append(UI.emptyState('No activity data yet',
           'Steps, distance, calories and active time appear here after your tracker has synced.',
@@ -109,6 +109,18 @@
             { name: 'Active', cls: 'c-good', pick: (r) => UI.activeMinutes(r.activeMinutes) },
             { name: 'Sedentary', cls: 'c-awake', pattern: 'diagonal', pick: (r) => r.sedentaryMin },
           ],
+        }),
+        barCard('Active minutes by intensity', metrics, {
+          unit: 'minutes', emptyText: 'No light, moderate or vigorous minutes in this range.',
+          series: [
+            { name: 'Light', cls: 'c-light', pick: (r) => r.activeMinutes?.LIGHT },
+            { name: 'Moderate', cls: 'c-warn', pattern: 'diagonal', pick: (r) => r.activeMinutes?.MODERATE },
+            { name: 'Vigorous', cls: 'c-hr', pattern: 'dots', pick: (r) => r.activeMinutes?.VIGOROUS },
+          ],
+        }),
+        barCard('Active zone minutes', metrics, {
+          unit: 'min', emptyText: 'No active zone minutes in this range.',
+          series: [{ name: 'Active zone minutes', cls: 'c-load', pick: (r) => r.azmTotal }],
         }),
       ]));
     },

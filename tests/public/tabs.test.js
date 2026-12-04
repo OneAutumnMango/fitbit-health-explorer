@@ -149,3 +149,60 @@ test('workout steps and pace follow distance; missing is a dash and zero steps i
   assert.deepEqual(cells({ steps: null }), ['—', '—', '—']);
   assert.deepEqual(cells({ steps: 0 }), ['—', '0', '—']);
 });
+
+function renderActivity(t, metrics) {
+  const doc = install(t);
+  load('tabs/activity.js');
+  UI.getTab('activity').render(doc.body, { metrics, heat: [] }, { days: '30', openInfo() {} });
+  return doc;
+}
+
+const cardOf = (doc, title) => doc.body.querySelectorAll('section')
+  .find((el) => el.querySelector('h3')?.textContent === title);
+const statTexts = (card) => card.querySelectorAll('div.stat').map((el) => el.textContent);
+// The rows of a card's "Show values" table, without the date column.
+const valueRows = (card) => {
+  card.querySelector('details').fill();
+  return card.querySelectorAll('tr').slice(1).map((tr) => tr.querySelectorAll('td').map((td) => td.textContent).slice(1));
+};
+const INTENSITY = 'Active minutes by intensity';
+const ZONES = 'Active zone minutes';
+
+test('activity charts minutes by intensity and zone minutes', (t) => {
+  const doc = renderActivity(t, [{ date: '2026-06-01', activeMinutes: { LIGHT: 30, MODERATE: 12, VIGOROUS: 5 }, azmTotal: 22 }]);
+  const text = doc.body.textContent;
+  assert.match(text, /Active minutes by intensity/);
+  assert.match(text, /Light/);
+  assert.match(text, /Vigorous/);
+  assert.match(text, /Active zone minutes/);
+  assert.match(text, /Active and sedentary time/);
+  assert.deepEqual(valueRows(cardOf(doc, INTENSITY)), [['30', '12', '5']]);
+  assert.deepEqual(valueRows(cardOf(doc, ZONES)), [['22']]);
+});
+
+test('a missing activity level is a dash, not zero, and does not lower the average', (t) => {
+  const doc = renderActivity(t, [
+    { date: '2026-06-01', activeMinutes: { LIGHT: 30 }, azmTotal: 20 },
+    { date: '2026-06-02', activeMinutes: { LIGHT: 10, MODERATE: 0 } },
+    { date: '2026-06-03' },
+  ]);
+  // Newest first; the day without any value has no row.
+  assert.deepEqual(valueRows(cardOf(doc, INTENSITY)), [['10', '0', '—'], ['30', '—', '—']]);
+  assert.deepEqual(statTexts(cardOf(doc, INTENSITY)), [
+    'Light, daily average20 minutes', 'Moderate, daily average0 minutes', 'Vigorous, daily average—',
+  ]);
+  assert.deepEqual(valueRows(cardOf(doc, ZONES)), [['20']]);
+  assert.deepEqual(statTexts(cardOf(doc, ZONES)), ['Daily average20 min']);
+});
+
+test('intensity and zone minutes are empty without their own values', (t) => {
+  const doc = renderActivity(t, [{ date: '2026-06-01', steps: 100, activeMinutes: { SEDENTARY: 5 } }]);
+  assert.match(cardOf(doc, INTENSITY).textContent, /No data yet/);
+  assert.match(cardOf(doc, ZONES).textContent, /No data yet/);
+});
+
+test('zone minutes alone are enough to show the activity tab', (t) => {
+  const doc = renderActivity(t, [{ date: '2026-06-01', azmTotal: 0 }]);
+  assert.doesNotMatch(doc.body.textContent, /No activity data yet/);
+  assert.deepEqual(valueRows(cardOf(doc, ZONES)), [['0']]);
+});
