@@ -16,6 +16,9 @@
 - A data type that Google refuses during the history fetch is asked for again on a
   later day, 30 days at a time over the whole refused range, and the header names it
   until then.
+- After an update that stores new fields (HRV, SpO₂ and sleep detail, Google's VO₂
+  max, body fat), history already fetched is fetched once more, 30 days at a time,
+  after the normal history fetch. The header does not report it as refused by Google.
 - Connecting a different Google account starts the history fetch over. Data already
   stored from the other account is not removed.
 - A time zone change files stored sleep under its new dates and recalculates every
@@ -50,6 +53,18 @@ Each is labelled *published measure*, *adapted from research* or *app estimate*;
 Enter sex, waist, activity answers, max heart rate and sleep need in **Settings**.
 Saving recalculates your history. The **ⓘ** buttons give a short summary with the
 latest inputs and a link to the full entry on the Info tab.
+
+## Comparison
+
+Home sets steps, time asleep and resting heart rate of one day, the newest with data
+up to the day shown, against the mean of the 7 calendar days before it. A mean needs at
+least 3 of those days with a value. Today's steps are marked "so far".
+
+At most one headline is shown, the first of these that applies:
+
+1. Time asleep is 60 minutes or more under your sleep need setting.
+2. Resting heart rate is 4 bpm or more above the average, which here needs at least 4
+   of the 7 days.
 
 ## Export
 

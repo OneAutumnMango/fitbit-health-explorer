@@ -114,6 +114,7 @@ client, and an empty value means the default.
 | `BACKUP_KEEP` | `3` | Newest backups to keep, at least 1 |
 | `BACKUP_KEEP_WEEKLY` | `4` | Also keep the newest of this many earlier weeks; `0` for none |
 | `BACKUP_DIR` | `backups` in the data folder | A path inside the container; outside `/data` it needs its own volume |
+| `DEMO` | `false` | `true` shows made-up data; Google sync and backups are off |
 | `UID`, `GID` | `1000` | User the container runs as (Compose only) |
 
 `docker-compose.yml` fixes these inside the container. Set them yourself only when running
@@ -141,19 +142,24 @@ browse to in `ALLOWED_HOSTS` (for example `nas.local,192.168.1.5`).
 
 | Tab | Contents |
 |---|---|
-| **Home** | Today's scores, last night's sleep, steps, resting heart rate, latest workout, a trend chart, your profile, and a notice for a recent atrial fibrillation result or irregular rhythm notification |
-| **Sleep** | Latest night's timeline, stages over time, efficiency, regularity, overnight SpO₂, skin temperature, naps |
+| **Home** | Today's scores, steps, time asleep and resting heart rate against your 7-day average, last night's sleep, latest workout, a trend chart, your profile, and a notice for a recent atrial fibrillation result or irregular rhythm notification |
+| **Sleep** | Latest night's timeline, time awake, awakenings, time to fall asleep and in bed after waking, stages over time, efficiency, regularity, overnight SpO₂, skin temperature, naps |
 | **Heart rhythm** | ECG recordings with the device's result and waveform; irregular rhythm notifications. Not a diagnosis |
-| **Recovery** | HRV status, Recovery breakdown and history, resting heart rate, respiratory rate, SpO₂ |
-| **Training** | Daily load and its averages, heart rate zones, workouts, fitness age and VO₂peak estimate |
-| **Activity** | Steps, steps by hour, distance, calories, active and sedentary time |
+| **Recovery** | HRV status, Recovery breakdown and history, resting heart rate, respiratory rate, SpO₂ and its nightly range, deep-sleep HRV, non-REM heart rate, HRV entropy |
+| **Training** | Daily load and its averages, heart rate zones, workouts with steps and pace, fitness age and VO₂peak estimate, and Google's VO₂ max |
+| **Activity** | Steps, steps by hour, distance, calories, active and sedentary time, active minutes by intensity, active zone minutes |
 | **Day** | One day's heart rate, steps per hour and wear time |
-| **Body** | Weight and BMI |
+| **Body** | Weight, BMI and body fat |
 | **Info** | How each score is calculated, its limits and references |
 
 A card says so when your device or account has no data for it. The header has the time
-range, **Refresh now**, **Export**, **Settings**, light and dark themes and the Google
-connection.
+range, a date, **Refresh now**, **Export**, **Settings**, light and dark themes and the
+Google connection.
+
+**Pick a day** with the date in the header to see your data as of that day: chart ranges
+end on it, Home and Training show its scores, the workout list stops there and the Day tab
+shows it. **Latest**, or reloading the page, returns to the newest data. The Heart rhythm
+tab and the heart rhythm notice are not affected.
 
 **Scores** are wellness estimates, not medical advice: HRV status, Recovery, Sleep, Sleep
 Regularity Index, Load, Fitness age and wear time. See [Scores](docs/how-it-works.md#scores).
@@ -272,6 +278,7 @@ Run the last command again after changing the source.
 | `src/sync/` | Chooses what to fetch and stores it |
 | `src/store/` | SQLite database |
 | `src/core/` | Scores, baselines, dates, tab data, export |
+| `src/demo/` | The made-up data of demo mode |
 | `public/` | The page: `renderer.js` (shell), `charts.js`, `tabs/`, `api.js`, `info-content.js` |
 | `scripts/probe.js` | Records Google response shapes with personal values replaced |
 | `tests/` | Tests, in folders matching the source |

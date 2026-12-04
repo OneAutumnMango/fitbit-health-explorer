@@ -33,5 +33,5 @@ Learned while building the app.
 The app also requests these, which are not part of the verified list above:
 `distance`, `total-calories`, `sedentary-period` and `active-minutes` (dailyRollUp);
 `daily-sleep-temperature-derivations`, `weight`, `height`, `electrocardiogram` and
-`irregular-rhythm-notification` (list); and the paired devices, for the tracker's
-battery.
+`irregular-rhythm-notification` (list); `daily-vo2-max` (list) and `body-fat`
+(dailyRollUp); and the paired devices, for the tracker's battery.
