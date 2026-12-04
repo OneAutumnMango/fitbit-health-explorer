@@ -315,7 +315,7 @@ function seedDemo(store, { now = new Date(), timeZone = 'UTC' } = {}) {
     store.setSyncState({
       lastSyncAt: iso(at),
       lastSyncedDate: today,
-      backfill: Object.fromEntries(['daily', 'hr', 'steps', 'spo2'].map((name) => [name, { cursor: first }])),
+      backfill: Object.fromEntries(['daily', 'hr', 'steps', 'spo2', 'hrvSample'].map((name) => [name, { cursor: first }])),
     });
   });
   recomputeAll(store);

@@ -51,6 +51,10 @@ function fakeHealth(fail = {}) {
       heartRate: fetcher('heartRate', (from) => [{ minute: `${from.slice(0, 16)}Z`, avg: 60, min: 60, max: 60, n: 1 }]),
       steps: fetcher('steps', () => []),
       spo2: fetcher('spo2', () => []),
+      hrvSamples: fetcher('hrvSamples', (from) => [{ ts: from, rmssd: 40, sdnn: 50 }]),
+      respiratorySleep: fetcher('respiratorySleep', (from) => [{ date: from, respSleep: { full: 14 } }]),
+      hrZones: fetcher('hrZones', (from) => [{ date: from, hrZones: { peak: { min: 160, max: 190 } } }]),
+      zoneTime: fetcher('zoneTime', (from) => [{ date: from, zoneMin: { peak: 3 } }]),
     }),
   };
   return health;
@@ -91,9 +95,10 @@ test('first step is the newest 30 days of daily data', async () => {
 test('then one local day at a time for each intraday stream, newest first', async () => {
   const s = freshStore();
   const h = fakeHealth();
-  for (let i = 0; i < 4; i++) await step(s, h, { timeZone: 'Europe/London' });
+  for (let i = 0; i < 5; i++) await step(s, h, { timeZone: 'Europe/London' });
   assert.deepEqual(h.calls.find((c) => c[0] === 'heartRate'), ['heartRate', '2026-06-21T23:00:00.000Z', NOW.toISOString()]);
-  assert.deepEqual([cursors(s).hr.cursor, cursors(s).steps.cursor, cursors(s).spo2.cursor], ['2026-06-22', '2026-06-22', '2026-06-22']);
+  assert.deepEqual(['hr', 'steps', 'spo2', 'hrvSample'].map((n) => cursors(s)[n].cursor), Array(4).fill('2026-06-22'));
+  assert.equal(s.getHrvSamples('2026-06-21T00:00:00Z', '2026-06-23T00:00:00Z').length, 1);
   await step(s, h, { timeZone: 'Europe/London' });
   assert.deepEqual(h.calls.at(-1), ['heartRate', '2026-06-20T23:00:00.000Z', '2026-06-21T23:00:00.000Z']);
   assert.equal(s.getHrMinutes('2026-06-20T23:00:00Z', '2026-06-21T23:00:00Z').length, 1);
@@ -103,7 +108,7 @@ test('runs down to the target, fetches ECG once, and a lower target resumes down
   const s = freshStore();
   const h = fakeHealth();
   await drain(s, h);
-  for (const name of ['daily', 'hr', 'steps', 'spo2']) assert.equal(cursors(s)[name].cursor, '2026-04-01', name);
+  for (const name of ['daily', 'hr', 'steps', 'spo2', 'hrvSample']) assert.equal(cursors(s)[name].cursor, '2026-04-01', name);
   assert.deepEqual(h.calls.filter((c) => c[0] === 'ecg'), [['ecg', '2026-04-01']]);
   assert.deepEqual(backfillProgress(s, { target: '2026-04-01', today: '2026-06-22' }),
     { done: true, oldest: '2026-04-01', target: '2026-04-01' });
@@ -164,7 +169,7 @@ test('a refused stream is marked and tried again on a later day only', async () 
 
 test('the daily stream is refused only when every type in it is', async () => {
   const s = freshStore();
-  const all = Object.fromEntries(['restingHeartRate', 'hrv', 'stepsDaily', 'sleep', 'totals', 'skinTemperature', 'workouts', 'body', 'vo2Max', 'bodyFat'].map((n) => [n, 403]));
+  const all = Object.fromEntries(['restingHeartRate', 'hrv', 'stepsDaily', 'sleep', 'totals', 'skinTemperature', 'workouts', 'body', 'vo2Max', 'bodyFat', 'respiratorySleep', 'hrZones', 'zoneTime'].map((n) => [n, 403]));
   await step(s, fakeHealth(all));
   assert.deepEqual(cursors(s).daily, { cursor: '2026-06-23', refused: '2026-06-22' });
 });
@@ -202,10 +207,11 @@ test('a stream that keeps failing lets the others go first and skips nothing', a
   assert.equal(cursors(s).hr.cursor, undefined);
   // The next run: everything else proceeds, without touching hr.
   const before = h.calls.filter((c) => c[0] === 'heartRate').length;
-  for (let i = 0; i < 60; i++) await step(s, h, at(1));
+  for (let i = 0; i < 90; i++) await step(s, h, at(1));
   assert.equal(h.calls.filter((c) => c[0] === 'heartRate').length, before);
   assert.ok(cursors(s).steps.cursor < '2026-06-01');
   assert.ok(cursors(s).spo2.cursor < '2026-06-01');
+  assert.ok(cursors(s).hrvSample.cursor < '2026-06-01');
 });
 
 test('a failed stream is retried after a few hours, from the same day', async () => {
@@ -419,10 +425,11 @@ function upgraded(backfill = { daily: { cursor: '2026-05-01' } }) {
 }
 // All streams already at the target, so the next steps are the retries.
 const complete = (extra) => ({
-  ...Object.fromEntries(['daily', 'hr', 'steps', 'spo2'].map((n) => [n, { cursor: '2026-04-01' }])),
+  ...Object.fromEntries(['daily', 'hr', 'steps', 'spo2', 'hrvSample'].map((n) => [n, { cursor: '2026-04-01' }])),
   ...extra,
 });
-const REFETCHED = ['bodyFat', 'hrv', 'vo2Max'];
+const REFETCHED = ['bodyFat', 'hrZones', 'hrv', 'respiratorySleep', 'vo2Max', 'zoneTime'];
+const NEWEST = ['hrZones', 'respiratorySleep', 'zoneTime'];
 const queued = (from) => ({ from, to: '2026-06-23', refetch: true });
 const missedNames = (s) => Object.keys(cursors(s).missed).sort();
 
@@ -430,7 +437,7 @@ test('an upgraded install refetches fetched history once, not reported as refuse
   const s = upgraded();
   const health = fakeHealth();
   await step(s, health);
-  assert.equal(s.getSyncState().fieldsVersion, 1);
+  assert.equal(s.getSyncState().fieldsVersion, 2);
   assert.deepEqual(missedNames(s), REFETCHED);
   assert.equal(cursors(s).missed.hrv.from, '2026-05-01');
   for (const name of REFETCHED) assert.equal(cursors(s).missed[name].refetch, true, name);
@@ -444,10 +451,10 @@ test('the refetch runs after the normal history fetch and stores the new fields'
   const h = fakeHealth();
   await drain(s, h);
   const spans = [['2026-05-24', '2026-06-23'], ['2026-04-24', '2026-05-24'], ['2026-04-01', '2026-04-24']];
-  for (const name of ['dashboard', 'vo2Max', 'bodyFat']) {
+  for (const name of ['dashboard', 'vo2Max', 'bodyFat', 'respiratorySleep', 'hrZones', 'zoneTime']) {
     assert.deepEqual(h.calls.filter((c) => c[0] === name).map((c) => c.slice(1)), spans, name);
   }
-  assert.equal(h.calls.length, 9);
+  assert.equal(h.calls.length, 18);
   assert.equal(s.getDailyMetric('2026-05-24').vo2MaxDevice, 42);
   assert.equal(s.getDailyMetric('2026-05-24').bodyFatPct, 18);
 
@@ -468,7 +475,7 @@ test('an install with no fetched daily history queues nothing', async () => {
     const s = freshStore();
     if (backfill) s.setSyncState({ backfill });
     await step(s, fakeHealth());
-    assert.equal(s.getSyncState().fieldsVersion, 1);
+    assert.equal(s.getSyncState().fieldsVersion, 2);
     assert.equal(cursors(s).missed, undefined, JSON.stringify(backfill));
     // Nor later, once there is a daily cursor.
     await step(s, fakeHealth());
@@ -488,7 +495,7 @@ test('a cursor of today is refetched', async () => {
 test('the refetch is queued even if the first step fails, and only once', async () => {
   const s = upgraded(complete({ daily: { cursor: '2026-05-01' } }));
   await assert.rejects(step(s, fakeHealth({ totals: 500 })), /500/);
-  assert.equal(s.getSyncState().fieldsVersion, 1);
+  assert.equal(s.getSyncState().fieldsVersion, 2);
   assert.deepEqual(missedNames(s), REFETCHED);
 
   const h = fakeHealth();
@@ -515,7 +522,7 @@ test('a refetch half done survives a restart and goes on from there', async () =
   s = new DataStore({ dir }).init();
   const h = fakeHealth();
   await drain(s, h);
-  assert.equal(first.calls.length + h.calls.length, 9); // nothing asked twice
+  assert.equal(first.calls.length + h.calls.length, 18); // nothing asked twice
   assert.deepEqual(cursors(s).missed, {});
 });
 
@@ -523,7 +530,7 @@ test('a transient failure during the refetch keeps its place and stays unreporte
   for (const [name, failing] of [['vo2Max', 'vo2Max'], ['bodyFat', 'bodyFat'], ['hrv', 'sleep']]) {
     for (const status of [429, 500, 'network']) {
       const s = upgraded(complete({ missed: { [name]: { ...queued('2026-04-01'), at: '2026-05-24' } } }));
-      s.setSyncState({ fieldsVersion: 1 });
+      s.setSyncState({ fieldsVersion: 2 });
       const h = fakeHealth({ [failing]: status });
       await assert.rejects(step(s, h), `${name} ${status}`);
       assert.deepEqual(cursors(s).missed[name],
@@ -592,14 +599,14 @@ test('a pending gap is fetched before the refetch, and neither is lost', async (
 
 test('a gap refused during a refetch reports the type and asks for all of it again', async () => {
   const s = upgraded(complete({ missed: { vo2Max: { ...queued('2026-04-01'), at: '2026-05-24' } } }));
-  s.setSyncState({ fieldsVersion: 1, gap: { from: '2026-05-01', to: '2026-05-10' } });
+  s.setSyncState({ fieldsVersion: 2, gap: { from: '2026-05-01', to: '2026-05-10' } });
   await step(s, fakeHealth({ vo2Max: 403 }));
   assert.deepEqual(cursors(s).missed.vo2Max, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' });
   assert.deepEqual(progress(s).refused, ['vo2Max']);
 });
 
 test('another Google account drops the refetch and none is queued for it', async () => {
-  for (const before of [{}, { fieldsVersion: 1 }]) {
+  for (const before of [{}, { fieldsVersion: 2 }]) {
     const s = upgraded(complete());
     s.setSyncState({ account: 'one', ...before });
     if (before.fieldsVersion) s.setSyncState({ backfill: complete({ missed: { hrv: queued('2026-04-01') } }) });
@@ -611,7 +618,7 @@ test('another Google account drops the refetch and none is queued for it', async
     };
     await runSync({ store: s, accessToken: 't', health, now: NOW });
     await step(s, fakeHealth());
-    assert.equal(s.getSyncState().fieldsVersion, 1);
+    assert.equal(s.getSyncState().fieldsVersion, 2);
     assert.equal(cursors(s).missed, undefined);
     assert.equal(cursors(s).daily.cursor, '2026-05-24');
   }
@@ -638,7 +645,7 @@ test('sleep or SpO2 refused while hrv is retried is remembered, reported and ret
     // The one-time refetch, and an ordinary retry of a refused hrv.
     for (const hrv of [undefined, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-21' }]) {
       const s = upgraded(complete(hrv && { missed: { hrv } }));
-      if (hrv) s.setSyncState({ fieldsVersion: 1 });
+      if (hrv) s.setSyncState({ fieldsVersion: 2 });
       const h = refusingHealth(...names);
       await drain(s, h); // ends although the refusal persists
       assert.deepEqual(cursors(s).missed, Object.fromEntries(names.map((n) => [n, wholeRange])));
@@ -661,7 +668,7 @@ test('a sleep or SpO2 pass that covers the chunk is not reset by the hrv retry',
     left: { from: '2026-05-24', to: '2026-06-23' }, tried: '2026-06-22',
   };
   const s = upgraded(complete({ missed: { sleep: pass, spo2: pass, hrv: queued('2026-04-01') } }));
-  s.setSyncState({ fieldsVersion: 1 });
+  s.setSyncState({ fieldsVersion: 2 });
   await drain(s, refusingHealth('sleep', 'spo2'));
   assert.deepEqual(cursors(s).missed, { sleep: pass, spo2: pass });
 });
@@ -670,7 +677,18 @@ test('a sleep range that does not cover the hrv chunk is widened to hold it', as
   const s = upgraded(complete({
     missed: { sleep: { from: '2026-03-01', to: '2026-04-15', tried: '2026-06-22' }, hrv: queued('2026-04-01') },
   }));
-  s.setSyncState({ fieldsVersion: 1 });
+  s.setSyncState({ fieldsVersion: 2 });
   await step(s, refusingHealth('sleep'));
   assert.deepEqual(cursors(s).missed.sleep, { from: '2026-03-01', to: '2026-06-23', tried: '2026-06-22' });
+});
+
+test('a new refetch queues only the types of the versions above the stored one', async () => {
+  for (const [stored, names] of [[undefined, REFETCHED], [1, NEWEST], [2, undefined]]) {
+    const s = upgraded(complete());
+    if (stored) s.setSyncState({ fieldsVersion: stored });
+    const h = fakeHealth();
+    await step(s, h);
+    assert.equal(s.getSyncState().fieldsVersion, 2);
+    assert.deepEqual(cursors(s).missed && missedNames(s), names, `version ${stored}`);
+  }
 });

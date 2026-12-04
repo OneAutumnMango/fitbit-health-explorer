@@ -11,14 +11,16 @@ const DEFAULT_DAYS = 90;
 // How long a stream that failed gives way to the others.
 const DEFER_MS = 6 * 3600000;
 // Raised when stored history must be fetched again for new fields, and the types
-// that fetch them; retrying `hrv` stores the whole dashboard (SpO2, sleep).
-const FIELDS_VERSION = 1;
-const REFETCH = ['hrv', 'vo2Max', 'bodyFat'];
+// that fetch them, by version; retrying `hrv` stores the whole dashboard (SpO2,
+// sleep).
+const FIELDS_VERSION = 2;
+const REFETCH = { 1: ['hrv', 'vo2Max', 'bodyFat'], 2: ['respiratorySleep', 'hrZones', 'zoneTime'] };
 // Intraday streams: name -> [fetcher, store method].
 const INTRADAY = {
   hr: ['heartRate', 'upsertHrMinutes'],
   steps: ['steps', 'upsertStepMinutes'],
   spo2: ['spo2', 'upsertSpo2'],
+  hrvSample: ['hrvSamples', 'upsertHrvSamples'],
 };
 const STREAMS = ['daily', ...Object.keys(INTRADAY)];
 
@@ -75,6 +77,9 @@ const EXTRAS = {
   body: async ({ store, fetchers, from, to }) => store.upsertBody(await fetchers.body(from, to)),
   vo2Max: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.vo2Max(from, to)),
   bodyFat: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.bodyFat(from, to)),
+  respiratorySleep: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.respiratorySleep(from, to)),
+  hrZones: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.hrZones(from, to)),
+  zoneTime: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.zoneTime(from, to)),
   // ECG has no end filter, so one request from the target covers every chunk.
   ecg: async ({ store, fetchers, from }) => store.upsertEcg(await fetchers.ecg(from)),
 };
@@ -171,7 +176,9 @@ function queueRefetch(store, today) {
   const patch = { fieldsVersion: FIELDS_VERSION };
   if (from && from <= today) {
     const missed = { ...backfill.missed };
-    for (const name of REFETCH) {
+    const names = Object.entries(REFETCH)
+      .filter(([version]) => version > (fieldsVersion || 0)).flatMap(([, types]) => types);
+    for (const name of names) {
       missed[name] = { ...hull(missed[name], { from, to: addDays(today, 1) }), refetch: true };
     }
     patch.backfill = { ...backfill, missed };

@@ -368,6 +368,9 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
     spo2: async (from, to) =>
       (await samples('oxygen-saturation', 'oxygen_saturation.sample_time.physical_time', from, to))
         .map(parsers.spo2Sample).filter(Boolean),
+    hrvSamples: async (from, to) =>
+      (await samples('heart-rate-variability', 'heart_rate_variability.sample_time.physical_time', from, to))
+        .map(parsers.hrvSample).filter(Boolean),
 
     workouts: (from, to) => rows(parsers.workout, 'exercise',
       { pageSize: 25, ...dates('exercise.interval.civil_start_time', from, to) }),
@@ -382,6 +385,19 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
       { pageSize: 1000, ...dates('daily_vo2_max.date', from, to) }),
     bodyFat: async (from, to) =>
       (await dailyRollUpRange(call, 'body-fat', from, to)).map(parsers.bodyFatDay).filter(Boolean),
+    respiratorySleep: async (from, to) => {
+      const points = await samples('respiratory-rate-sleep-summary',
+        'respiratory_rate_sleep_summary.sample_time.physical_time', midnight(from), midnight(to));
+      const time = (p) => Date.parse(p.respiratoryRateSleepSummary?.sampleTime?.physicalTime) || 0;
+      // Oldest first, so that the latest summary of a date is the one kept.
+      const byDate = new Map([...points].sort((a, b) => time(a) - time(b))
+        .map(parsers.respiratorySleep).filter(Boolean).map((row) => [row.date, row]));
+      return [...byDate.values()];
+    },
+    hrZones: (from, to) => rows(parsers.hrZones, 'daily-heart-rate-zones',
+      { pageSize: 1000, ...dates('daily_heart_rate_zones.date', from, to) }),
+    zoneTime: async (from, to) =>
+      (await dailyRollUpRange(call, 'time-in-heart-rate-zone', from, to)).map(parsers.zoneTimeDay).filter(Boolean),
     // ECG can only be filtered from a start time.
     ecg: (from) => rows(parsers.ecg, 'electrocardiogram',
       { pageSize: 100, filter: `electrocardiogram.interval.start_time >= "${midnight(from)}"` }),

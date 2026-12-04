@@ -14,6 +14,7 @@ const INTRADAY = [
   ['heartRate', 'upsertHrMinutes', 'hr', 'heartRateSamples'],
   ['steps', 'upsertStepMinutes', 'steps', 'stepSamples'],
   ['spo2', 'upsertSpo2', 'spo2', 'spo2Samples'],
+  ['hrvSamples', 'upsertHrvSamples', 'hrvSample', 'hrvSamples'],
 ];
 
 // Google will go on refusing this request, so there is no point in retrying it.
@@ -175,6 +176,9 @@ async function syncExtras({ store, fetchers, from, today, errors }) {
     ecg: async () => store.upsertEcg(await fetchers.ecg(from)),
     vo2Max: async () => mergeDaily(store, await fetchers.vo2Max(from, tomorrow)),
     bodyFat: async () => mergeDaily(store, await fetchers.bodyFat(addDays(today, -89), tomorrow)),
+    respiratorySleep: async () => mergeDaily(store, await fetchers.respiratorySleep(from, tomorrow)),
+    hrZones: async () => mergeDaily(store, await fetchers.hrZones(from, tomorrow)),
+    zoneTime: async () => mergeDaily(store, await fetchers.zoneTime(from, tomorrow)),
     irregularRhythm: async () => store.upsertIrn(await fetchers.irregularRhythm()),
     device: async () => {
       const tracker = await fetchers.device();

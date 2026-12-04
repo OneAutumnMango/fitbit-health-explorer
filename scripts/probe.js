@@ -28,8 +28,9 @@ function redactMessage(message) {
 const LISTS = [
   'heart-rate', 'steps', 'oxygen-saturation', 'daily-sleep-temperature-derivations', 'weight', 'height',
   'sleep', 'daily-heart-rate-variability', 'electrocardiogram', 'irregular-rhythm-notification',
+  'respiratory-rate-sleep-summary', 'heart-rate-variability', 'daily-heart-rate-zones',
 ];
-const ROLLUPS = ['distance', 'total-calories', 'sedentary-period'];
+const ROLLUPS = ['distance', 'total-calories', 'sedentary-period', 'time-in-heart-rate-zone'];
 
 function targets() {
   const civil = (iso) => {
@@ -74,4 +75,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(e.message); process.exit(1); });
 }
 
-module.exports = { redact, redactMessage };
+module.exports = { redact, redactMessage, targets };

@@ -140,3 +140,58 @@ test('totals: fails when every type is refused, or on a transient error', async 
   await assert.rejects(totalsFetcher(all).totals('2026-06-22', '2026-06-23'), { status: 403 });
   await assert.rejects(totalsFetcher(['distance'], 500).totals('2026-06-22', '2026-06-23'), { status: 500 });
 });
+
+function recording(reply = () => ({})) {
+  const requests = [];
+  const f = createFetchers('t', { request: async (_t, method, path, body) => {
+    requests.push({ method, path: decodeURIComponent(path), body });
+    return reply(requests.length);
+  } });
+  return { f, requests };
+}
+
+test('HRV samples are listed from wearables by instant', async () => {
+  const { f, requests } = recording();
+  await f.hrvSamples('2026-06-22T00:00:00.000Z', '2026-06-23T00:00:00.000Z');
+  const [{ path }] = requests;
+  assert.match(path, /dataTypes\/heart-rate-variability\/dataPoints/);
+  assert.match(path, /google-wearables/);
+  assert.match(path, /heart_rate_variability\.sample_time\.physical_time >= "2026-06-22T00:00:00.000Z" AND heart_rate_variability\.sample_time\.physical_time < "2026-06-23T00:00:00.000Z"/);
+});
+
+test('sleep breathing rate: UTC midnights from wearables, the latest summary of a date wins', async () => {
+  const summary = (day, physicalTime, rate) => ({ respiratoryRateSleepSummary: {
+    sampleTime: { physicalTime, civilTime: { date: { year: 2026, month: 6, day } } },
+    fullSleepStats: { breathsPerMinute: rate },
+  } });
+  const { f, requests } = recording(() => ({ dataPoints: [
+    summary(21, '2026-06-21T06:00:00Z', 13),
+    summary(22, '2026-06-22T09:00:00Z', 15),
+    summary(22, '2026-06-22T06:00:00Z', 14),
+  ] }));
+  const rows = await f.respiratorySleep('2026-06-01', '2026-06-23');
+  assert.match(requests[0].path, /dataTypes\/respiratory-rate-sleep-summary\/dataPoints/);
+  assert.match(requests[0].path, /google-wearables/);
+  assert.match(requests[0].path, /respiratory_rate_sleep_summary\.sample_time\.physical_time >= "2026-06-01T00:00:00Z" AND respiratory_rate_sleep_summary\.sample_time\.physical_time < "2026-06-23T00:00:00Z"/);
+  assert.deepEqual(rows.map((r) => [r.date, r.respSleep.full]), [['2026-06-21', 13], ['2026-06-22', 15]]);
+});
+
+test('heart rate zones are filtered by date', async () => {
+  const { f, requests } = recording();
+  await f.hrZones('2026-06-01', '2026-06-23');
+  assert.match(requests[0].path, /dataTypes\/daily-heart-rate-zones\/dataPoints/);
+  assert.match(requests[0].path, /daily_heart_rate_zones\.date >= "2026-06-01" AND daily_heart_rate_zones\.date < "2026-06-23"/);
+});
+
+test('zone time is rolled up at most 14 days a request', async () => {
+  const { f, requests } = recording((n) => (n === 1 ? { rollupDataPoints: [{
+    civilStartTime: { date: { year: 2026, month: 6, day: 1 } },
+    timeInHeartRateZone: { timeInHeartRateZones: [{ heartRateZone: 'PEAK', duration: '120s' }] },
+  }] } : {}));
+  const rows = await f.zoneTime('2026-06-01', '2026-06-21');
+  assert.deepEqual(requests.map((r) => r.method), ['POST', 'POST']);
+  assert.match(requests[0].path, /time-in-heart-rate-zone\/dataPoints:dailyRollUp/);
+  const day = (d) => ({ date: { year: 2026, month: 6, day: d } });
+  assert.deepEqual(requests.map((r) => r.body.range), [{ start: day(1), end: day(15) }, { start: day(15), end: day(21) }]);
+  assert.deepEqual(rows, [{ date: '2026-06-01', zoneMin: { light: null, moderate: null, vigorous: null, peak: 2 } }]);
+});

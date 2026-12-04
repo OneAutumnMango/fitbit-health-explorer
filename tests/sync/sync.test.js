@@ -271,7 +271,8 @@ test('storeDashboard: the day uses stored sessions and dates outside the range a
 const HOUR = 3600000;
 function fakeFetchers({ fail = {}, results = {} } = {}) {
   const calls = [];
-  const names = ['heartRate', 'steps', 'spo2', 'totals', 'skinTemperature', 'workouts', 'body', 'ecg', 'irregularRhythm', 'device', 'vo2Max', 'bodyFat'];
+  const names = ['heartRate', 'steps', 'spo2', 'totals', 'skinTemperature', 'workouts', 'body', 'ecg', 'irregularRhythm', 'device', 'vo2Max', 'bodyFat',
+    'hrvSamples', 'respiratorySleep', 'hrZones', 'zoneTime'];
   const fetchers = Object.fromEntries(names.map((name) => [name, async (...args) => {
     calls.push([name, ...args]);
     const error = typeof fail[name] === 'function' ? fail[name](...args) : fail[name];
@@ -338,7 +339,8 @@ test('runSync: one extra type failing does not stop the others', async () => {
     totals: 'totals', skinTemperature: 'skinTemperature', workouts: 'workouts', body: 'body', ecg: 'ecg',
     irregularRhythm: 'irregularRhythm', device: 'device', vo2Max: 'vo2Max', bodyFat: 'bodyFat',
     heartRate: 'heartRateSamples',
-    steps: 'stepSamples', spo2: 'spo2Samples',
+    steps: 'stepSamples', spo2: 'spo2Samples', hrvSamples: 'hrvSamples',
+    respiratorySleep: 'respiratorySleep', hrZones: 'hrZones', zoneTime: 'zoneTime',
   };
   for (const [method, label] of Object.entries(names)) {
     const s = freshStore();
@@ -440,7 +442,7 @@ test('intraday: records how far each type was fetched, also after a partial fetc
   const s = freshStore();
   await sync(s, extraHealth({ fail: { heartRate: (from) => (from.startsWith('2026-06-21') ? refusal(500) : null) } }).health);
   assert.deepEqual(s.getSyncState().intradayMarks, {
-    hr: '2026-06-21T00:00:00.000Z', steps: NOW.toISOString(), spo2: NOW.toISOString(),
+    hr: '2026-06-21T00:00:00.000Z', steps: NOW.toISOString(), spo2: NOW.toISOString(), hrvSample: NOW.toISOString(),
   });
 });
 
@@ -631,4 +633,26 @@ test('buildRecords adds no detail keys without detail; an old session has null s
   for (const key of ['hrvDeepRmssd', 'hrvEntropy', 'nonRemHr', 'spo2Low', 'spo2High', 'extra']) assert.ok(!(key in d), key);
   assert.equal(d.sleepToSleepMin, null);
   assert.equal(d.sleepAfterWakeMin, null);
+});
+
+test('runSync: the new types are stored, and a refused one leaves the others', async () => {
+  const stored = {
+    hrvSamples: [{ ts: '2026-06-22T03:00:00Z', rmssd: 40, sdnn: 55 }],
+    respiratorySleep: [{ date: '2026-06-21', respSleep: { full: 14, deep: null, light: null, rem: null } }],
+    hrZones: [{ date: '2026-06-21', hrZones: { peak: { min: 160, max: 190 } } }],
+    zoneTime: [{ date: '2026-06-21', zoneMin: { light: 30, moderate: null, vigorous: null, peak: null } }],
+  };
+  const fields = { respiratorySleep: 'respSleep', hrZones: 'hrZones', zoneTime: 'zoneMin' };
+  for (const refused of [null, ...Object.keys(stored)]) {
+    const s = freshStore();
+    s.setSyncState({ lastSyncedDate: '2026-06-22' });
+    const x = extraHealth({ results: stored, fail: refused ? { [refused]: refusal(403) } : {} });
+    const r = await sync(s, x.health);
+    assert.deepEqual(r.failed, refused ? [refused] : []);
+    assert.equal(s.getHrvSamples('2026-06-22T00:00:00Z', '2026-06-23T00:00:00Z').length, refused === 'hrvSamples' ? 0 : 1);
+    for (const [name, field] of Object.entries(fields)) {
+      assert.deepEqual(s.getDailyMetric('2026-06-21')?.[field], name === refused ? undefined : stored[name][0][field], `${name}, ${refused} refused`);
+    }
+    for (const name of Object.keys(fields)) assert.deepEqual(x.argsOf(name), [['2026-06-20', '2026-06-23']]);
+  }
 });

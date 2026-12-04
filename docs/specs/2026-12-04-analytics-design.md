@@ -17,7 +17,8 @@ or nights it needs.
 ## 1. New Google data
 
 Field names are from Google's v4 discovery schema (revision 20261203), untested on a real
-account. All are read from `google-wearables` where the method allows. No new OAuth scope.
+account. The two sample types are read from `google-wearables`, as other samples are. No new
+OAuth scope.
 
 | Data type | Method | Stored | Shown |
 |---|---|---|---|

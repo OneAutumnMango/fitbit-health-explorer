@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { redact, redactMessage } = require('../../scripts/probe');
+const { redact, redactMessage, targets } = require('../../scripts/probe');
 
 test('redact keeps the shape and drops personal values', () => {
   const out = redact({ a: 'me@x.com', n: 72.4, d: [{ deviceId: 'abc' }], ok: true, none: null });
@@ -14,3 +14,11 @@ test('redact keeps dates, timestamps and enums only', () => {
 });
 test('error messages lose addresses and long ids', () =>
   assert.equal(redactMessage('users/1234567890 (me@x.com) lacks scope'), 'users/x (x) lacks scope'));
+
+test('probe targets include the new data types', () => {
+  const method = Object.fromEntries(targets().map((t) => [t.name, t.method]));
+  for (const name of ['respiratory-rate-sleep-summary', 'heart-rate-variability', 'daily-heart-rate-zones']) {
+    assert.equal(method[name], 'GET', name);
+  }
+  assert.equal(method['time-in-heart-rate-zone'], 'POST');
+});
