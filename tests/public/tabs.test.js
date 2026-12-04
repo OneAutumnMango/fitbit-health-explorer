@@ -73,3 +73,54 @@ test('a redraw loaded before a newer selection does not overwrite it', async (t)
   assert.match(recording, /Result 2/);
   assert.doesNotMatch(recording, /Result 1/);
 });
+
+const workout = (id) => ({ id: `w${id}`, displayName: `Workout ${id}`, start: '2026-06-01T10:00:00Z' });
+const page = (offset) => ({ total: 25, workouts: [workout(offset)] });
+
+function trainingApi(held) {
+  const asked = [];
+  return {
+    asked,
+    getTraining: async () => ok([{ date: '2026-06-01', zones: {} }]),
+    getCachedInsights: async () => ok({}),
+    getWorkouts: ({ offset }) => {
+      asked.push(offset);
+      return held.on ? new Promise((resolve) => held.replies.push(() => resolve(ok(page(offset))))) : Promise.resolve(ok(page(offset)));
+    },
+  };
+}
+
+test('a redraw during a workout page change keeps the page asked for', async (t) => {
+  const doc = install(t);
+  load('tabs/training.js');
+  const training = UI.getTab('training');
+  const held = { on: false, replies: [] };
+  const api = trainingApi(held);
+  const ctx = { api, days: '30' };
+  const draw = (data) => { doc.body.replaceChildren(); training.render(doc.body, data, ctx); };
+  draw(await training.load(api, ctx));
+  const stale = await training.load(api, ctx); // loaded before the click
+  held.on = true;
+  const clicked = doc.getElementById('workouts-older').click();
+  held.on = false;
+  await training.load(api, ctx);
+  assert.equal(api.asked.at(-1), 10); // a redraw that starts now asks for the new page
+  draw(stale);
+  held.replies.forEach((reply) => reply());
+  await clicked;
+  await settle();
+  assert.match(doc.body.textContent, /Workout 10/);
+  assert.doesNotMatch(doc.body.textContent, /Workout 0/);
+});
+
+test('the VO2peak estimate shows its range', async (t) => {
+  const doc = install(t);
+  load('tabs/training.js');
+  const training = UI.getTab('training');
+  const fitness = { value: 40, vo2: 41.2, vo2Range: { low: 35.5, high: 46.9 } };
+  training.render(doc.body, {
+    rows: [{ date: '2026-06-01', zones: {} }], workouts: { total: 0, workouts: [] },
+    insights: { scores: { today: { date: '2026-06-01', detail: { fitnessAge: fitness } } } },
+  }, { api: {} });
+  assert.match(doc.body.textContent, /likely range 35\.5–46\.9/);
+});

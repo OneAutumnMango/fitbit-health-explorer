@@ -8,7 +8,7 @@ const IDS = ['tab-list', 'view', 'notice', 'main', 'days-select', 'refresh-btn',
   'export-message', 'export-dataset', 'export-format', 'export-from', 'export-to', 'settings-btn', 'settings-form',
   'theme-toggle', 'connect-form', 'info-modal', 'modal-close', 'modal-backdrop', 'settings-modal', 'settings-close',
   'settings-backdrop', 'connect-modal', 'connect-close', 'connect-backdrop', 'export-modal', 'export-close',
-  'export-backdrop', 'modal-content'];
+  'export-backdrop', 'modal-content', 'export-submit', 'announce'];
 
 // The shell showing one stub tab. `state` steers the next load and sync time.
 async function shell(t, api = {}) {
@@ -69,17 +69,42 @@ test('a failed background refresh says so and keeps what is shown', async (t) =>
   assert.doesNotMatch($('view').textContent, /Could not update/);
 });
 
-test('an export the server refuses shows its message and downloads nothing', async (t) => {
+test('an export is requested once, shows an error and saves the file it got', async (t) => {
   let reply = { success: false, message: 'from is after to' };
-  const { doc, $ } = await shell(t, { checkExport: async () => reply });
+  let calls = 0;
+  let release;
+  const { doc, $ } = await shell(t, { fetchExport: async () => { calls++; await new Promise((r) => { release = r; }); return reply; } });
   const links = [];
   const append = doc.body.append.bind(doc.body);
   doc.body.append = (...nodes) => { links.push(...nodes); append(...nodes); };
-  await $('export-form').fire('submit');
+  t.mock.method(URL, 'createObjectURL', () => 'blob:x');
+  const submit = async () => {
+    const done = $('export-form').fire('submit');
+    assert.equal($('export-submit').textContent, 'Preparing…');
+    await $('export-form').fire('submit'); // ignored while one is in progress
+    release();
+    await done;
+    assert.equal($('export-submit').textContent, 'Download');
+  };
+  await submit();
   assert.match($('export-message').textContent, /from is after to/);
   assert.equal(links.length, 0);
-  reply = { success: true };
-  await $('export-form').fire('submit');
+  reply = { success: true, blob: 'B', name: 'fitbit-daily.csv' };
+  await submit();
   assert.equal($('export-message').textContent, '');
   assert.equal(links.length, 1);
+  assert.equal(links[0].getAttribute('download'), 'fitbit-daily.csv');
+  assert.equal(calls, 2);
+});
+
+test('only changes of state are announced, not the age of the data', async (t) => {
+  const { $, poll } = await shell(t);
+  assert.match($('updated').textContent, /^Updated /);
+  assert.equal($('announce').textContent, '');
+  await poll();
+  assert.equal($('announce').textContent, 'Data updated');
+  assert.doesNotMatch($('announce').textContent, /ago|just now/);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../public/index.html'), 'utf8');
+  assert.doesNotMatch(html, /id="updated"[^>]*role=/);
+  assert.match(html, /id="announce"[^>]*role="status"/);
 });

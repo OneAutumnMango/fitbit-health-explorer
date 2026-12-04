@@ -96,7 +96,7 @@
         h('div', { class: 'value', text: latest.value.toLocaleString(undefined, { maximumFractionDigits: 1 }) }, [
           h('span', { class: 'unit', text: unit })]),
         h('p', { class: 'sub', text: UI.fmtDate(latest.date) + (latest.device ? ` · ${latest.device}` : '') }),
-        UI.sparkline([...metric.series].reverse(), cls, title) || '',
+        UI.sparkline(metric.series, cls, title) || '',
       );
     }
     return linkTo(card, tab, linkText);

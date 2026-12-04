@@ -64,7 +64,7 @@
       what: 'How alike your sleep and wake times are from one day to the next. 100 means identical.',
       how: [
         'SRI = 200 × (minutes in the same asleep or awake state 24 h apart) ÷ (minutes compared) − 100 [8].',
-        'Uses the 7 noon-to-noon days ending on the date. A day counts only if a main sleep (not a nap) overlaps it; naps still count as asleep minutes. Other days are left out, not counted as awake.',
+        'Uses the 7 noon-to-noon days ending on the date. A day counts only if most of a sleep that is not a nap falls in it; naps still count as asleep minutes. Other days are left out, not counted as awake.',
         'Needs at least 5 days with data (an app estimate).',
         'Higher values were associated with lower mortality, more strongly than sleep duration [9].',
       ],

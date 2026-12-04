@@ -151,6 +151,16 @@
   });
 
   // ---------- header and polling ----------
+  // Screen readers hear changes of state, not the age of the data each minute.
+  let announced; // the state last seen
+  function announce(state, message) {
+    if (state === announced) return;
+    // Data that is already there when the page opens is not news.
+    const quiet = announced === undefined && state.startsWith('updated');
+    announced = state;
+    setText('announce', quiet ? '' : message);
+  }
+
   function setUpdating(on, text) {
     const el = $('updated');
     el.hidden = false;
@@ -207,8 +217,13 @@
     setMeta('backfill-text', connected && UI.backfillText(status.backfill));
 
     if (!connected) $('updated').hidden = true;
-    else if (isUpdating()) setUpdating(true, 'Updating…');
-    else setUpdating(false, 'Updated ' + UI.relativeTime(lastSyncAt));
+    else if (isUpdating()) {
+      setUpdating(true, 'Updating…');
+      announce('updating', 'Updating…');
+    } else {
+      setUpdating(false, 'Updated ' + UI.relativeTime(lastSyncAt));
+      announce(`updated ${lastSyncAt}`, 'Data updated');
+    }
   }
 
   // Read the server status, redraw after new data, and schedule the next read.
@@ -218,6 +233,7 @@
     clearTimeout(pollTimer); // a concurrent poll may have scheduled one
     if (next.success === false) {
       setUpdating(false, 'Cannot reach the server');
+      announce('unreachable', 'Cannot reach the server');
       pollTimer = setTimeout(poll, 5000);
       return;
     }
@@ -328,19 +344,31 @@
     openDialog($('export-modal'));
   });
 
+  let exporting = false;
+  // Not `disabled`, so that keyboard focus stays on the button.
+  function setExporting(on) {
+    exporting = on;
+    $('export-submit').setAttribute('aria-disabled', String(on));
+    $('export-submit').textContent = on ? 'Preparing…' : 'Download';
+  }
+
   $('export-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (exporting) return;
     const [dataset, format, from, to] = ['dataset', 'format', 'from', 'to'].map((name) => $('export-' + name).value);
     const reversed = from && to && from > to;
     $('export-message').textContent = reversed ? 'The start date is after the end date.' : '';
     if (reversed) return;
-    const url = api.exportUrl({ dataset, format, from, to });
-    const res = await api.checkExport(url);
+    setExporting(true);
+    const res = await api.fetchExport(api.exportUrl({ dataset, format, from, to }));
+    setExporting(false);
     if (!res.success) { $('export-message').textContent = `Export failed: ${res.message}`; return; }
-    const link = h('a', { href: url, download: true });
+    const href = URL.createObjectURL(res.blob);
+    const link = h('a', { href, download: res.name });
     document.body.append(link);
     link.click();
     link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
   });
 
   // ---------- settings ----------

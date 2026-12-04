@@ -67,13 +67,18 @@ test('the reads of the later tabs, and the export address', async () => {
   assert.equal(api.exportUrl({ dataset: 'daily', format: 'json', from: '2026-01-01', to: '2026-02-01' }),
     '/api/export?dataset=daily&format=json&from=2026-01-01&to=2026-02-01');
 });
-test('the export check reports an error reply and drops a good one unread', async () => {
+test('an export is fetched once; an error reply or a cut one is reported', async () => {
   const bad = createApi(async () => ({ ok: false, status: 500, json: async () => ({ success: false, message: 'Internal error' }) }));
-  assert.deepEqual(await bad.checkExport('/api/export?x'), { success: false, message: 'Internal error' });
+  assert.deepEqual(await bad.fetchExport('/api/export?x'), { success: false, message: 'Internal error' });
   const proxy = createApi(async () => ({ ok: false, status: 502, json: async () => { throw new Error('html'); } }));
-  assert.deepEqual(await proxy.checkExport('/x'), { success: false, message: 'HTTP 502' });
-  let signal;
-  const good = createApi(async (_url, options) => { signal = options.signal; return { ok: true }; });
-  assert.deepEqual(await good.checkExport('/x'), { success: true });
-  assert.equal(signal.aborted, true);
+  assert.deepEqual(await proxy.fetchExport('/x'), { success: false, message: 'HTTP 502' });
+  const cut = createApi(async () => ({ ok: true, blob: async () => { throw new Error('network error'); } }));
+  assert.deepEqual(await cut.fetchExport('/x'), { success: false, message: 'network error' });
+  let calls = 0;
+  const good = createApi(async () => {
+    calls++;
+    return { ok: true, blob: async () => 'BLOB', headers: { get: () => 'attachment; filename="fitbit-ecg.csv"' } };
+  });
+  assert.deepEqual(await good.fetchExport('/x'), { success: true, blob: 'BLOB', name: 'fitbit-ecg.csv' });
+  assert.equal(calls, 1);
 });

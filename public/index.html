@@ -19,7 +19,8 @@
           <span class="status-dot" id="status-dot" aria-hidden="true"></span>
           <span id="status-text">Not connected</span>
         </span>
-        <span id="updated" class="updated" role="status" hidden></span>
+        <span id="updated" class="updated" hidden></span>
+        <span id="announce" class="visually-hidden" role="status"></span>
         <button class="btn-ghost" type="button" id="refresh-btn" disabled>Refresh now</button>
         <select id="days-select" aria-label="Time range">
           <option value="7">Last 7 days</option>
@@ -149,7 +150,7 @@
         <label>To (optional)
           <input id="export-to" type="date" min="1970-01-01" max="2999-12-31" />
         </label>
-        <button class="btn-primary" type="submit">Download</button>
+        <button class="btn-primary" type="submit" id="export-submit">Download</button>
       </form>
       <p id="export-message" class="err" role="alert"></p>
     </div>

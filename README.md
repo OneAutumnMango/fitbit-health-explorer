@@ -62,7 +62,11 @@ minute, SpO₂ readings, weight and height, ECG recordings (with waveforms) and
 irregular rhythm notifications. The same files come from
 `/api/export?dataset=&format=csv|json&from=&to=`, with `dataset` one of `daily`,
 `scores`, `sleep`, `workouts`, `heart-rate`, `steps`, `spo2`, `body`, `ecg`, `irn`.
-In CSV, text that starts like a spreadsheet formula gets a leading `'`.
+In CSV, text that starts like a spreadsheet formula gets a leading `'`. ECG CSV has
+one row per waveform sample (`sample`, `value`), with the recording's details
+repeated; a 30-second recording is about 7,500 rows, so use the dates to stay within
+a spreadsheet's row limit. JSON keeps one record per ECG. The page fetches the whole
+file before saving it, so a failed export is shown and nothing is saved.
 
 ## Prerequisites
 
@@ -151,7 +155,8 @@ The choice is saved in your browser.
 - The server syncs at startup and then hourly. **Refresh now** syncs immediately.
 - Opening the page only reads the local database.
 - The first sync fetches 90 days of daily data. Later ones fetch the last 3 days, or
-  everything since the last complete sync if that is longer ago, up to 90 days.
+  everything since the last complete sync if that is longer ago, up to 90 days. Days
+  older than that, after a longer time offline, are fetched by the history fetch.
 - Heart rate, steps and SpO₂ samples start from yesterday (two days back in the daily
   re-fetch); older samples come from the history fetch.
 - If part of a sync fails, the rest is saved and the same period is fetched again.
@@ -159,7 +164,13 @@ The choice is saved in your browser.
   `BACKFILL_START`. Years of history can take hours. A restart resumes where it
   stopped, and an error pauses it until the next sync.
 - A data type that Google refuses during the history fetch is asked for again on a
-  later day, and the header names it until then.
+  later day, 30 days at a time over the whole refused range, and the header names it
+  until then.
+- Connecting a different Google account starts the history fetch over. Data already
+  stored from the other account is not removed.
+- A time zone change files stored sleep under its new dates and recalculates every
+  score. Scores are also recalculated after an update that changes them, and after
+  saving settings. This runs in batches; the page stays usable meanwhile.
 - Irregular rhythm notifications are all fetched at every sync.
 
 ## Architecture
@@ -195,12 +206,13 @@ Each is labelled *published measure*, *adapted from research* or *app estimate*;
 - **Sleep, 0–100** (app estimate) — duration against your need (0.5), efficiency with
   full marks from 85% (0.25) and sleep regularity (0.25).
 - **Sleep Regularity Index** (published measure) — how alike asleep and awake times are
-  24 hours apart over 7 days, with at least 5 days of data.
+  24 hours apart over 7 days, with at least 5 days of data. A day has data if most of
+  a night (not a nap) falls in its noon-to-noon window.
 - **Load, 0–21** (adapted from research) — training impulse (TRIMP) from
   minute-by-minute heart rate. Needs your sex, a resting heart rate and a max heart
   rate (your setting, or from your age). Shown with 7- and 28-day weighted averages.
 - **Fitness age** (adapted from research) — a rough estimate from age, sex, waist,
-  activity answers and resting heart rate, with a range.
+  activity answers and resting heart rate, with a range, as is the VO₂peak estimate.
 - **Wear time** (app estimate) — a gap of more than 5 minutes without a heart rate
   sample counts as not worn.
 

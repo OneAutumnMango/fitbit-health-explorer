@@ -197,3 +197,11 @@ test('the backfill text names what Google refused', () => {
   assert.match(UI.backfillText({ done: false, target: '2026-04-01', running: true, refused: ['spo2'] }),
     /Fetching history.*refused spo2/);
 });
+
+test('a sparkline keeps missing days as gaps', (t) => {
+  require('./fake-dom').install(t);
+  const spark = UI.sparkline([{ date: '2026-06-01', value: 1 }, { date: '2026-06-04', value: 3 }], 'load', 'Steps');
+  assert.equal(spark.children.length, 4);
+  assert.deepEqual(spark.children.map((b) => b.className), ['bar', 'bar gap', 'bar gap', 'bar']);
+  assert.match(spark.getAttribute('aria-label'), /2 values in 4 days/);
+});

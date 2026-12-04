@@ -408,6 +408,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 36px; }
 .spark.load .bar { background: var(--load); }
 .spark.sleep .bar { background: var(--sleep); }
 .spark .bar { min-width: 0; }
+.spark .bar.gap { visibility: hidden; }
 
 /* ---------------- Sleep ---------------- */
 .sleep-graph {

@@ -640,16 +640,19 @@
   }
 
   // Small bars of the latest values; `points` oldest first.
+  // The last 30 days up to the newest point; a day without a value is a gap.
   function sparkline(points, cls, label) {
-    const values = points.map((p) => p.value).filter(Number.isFinite);
+    const days = calendarSeries(points, (p) => p.value).slice(-30);
+    const values = days.map((p) => p.value).filter(Number.isFinite);
     if (values.length < 2) return null; // one bar shows no trend
     const max = Math.max(...values), min = Math.min(...values), range = max - min || 1;
     return h('div', {
       class: 'spark ' + cls, role: 'img',
-      'aria-label': `${label}: last ${values.length} values from ${fmtNum(min)} to ${fmtNum(max)}`,
-    }, points.slice(-30).map((p) => {
-      const bar = h('div', { class: 'bar', title: `${fmtDate(p.date)}: ${fmtNum(p.value)}` });
-      bar.style.height = Number.isFinite(p.value) ? `${12 + ((p.value - min) / range) * 88}%` : '0';
+      'aria-label': `${label}: ${values.length} values in ${days.length} days, from ${fmtNum(min)} to ${fmtNum(max)}`,
+    }, days.map((p) => {
+      const known = Number.isFinite(p.value);
+      const bar = h('div', { class: known ? 'bar' : 'bar gap', title: `${fmtDate(p.date)}: ${known ? fmtNum(p.value) : 'no data'}` });
+      bar.style.height = known ? `${12 + ((p.value - min) / range) * 88}%` : '0';
       return bar;
     }));
   }
