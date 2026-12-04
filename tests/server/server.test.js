@@ -77,7 +77,7 @@ test('status, insights and trends', async (t) => {
     hasCredentials: true, connected: true, needsReconnect: false,
     running: false, lastSyncAt: null, lastError: null, failed: [],
     backfill: { done: false, oldest: null, target: '2024-01-01', running: false, error: null },
-    tracker: null,
+    tracker: null, backupError: null,
   });
   assert.deepEqual((await req('/api/insights')).json(), { success: true, data: null });
   store.upsertDailyMetric('2026-06-22', { hrv: 50 });
@@ -250,4 +250,50 @@ test('only local and configured Host headers are served', async (t) => {
   assert.equal(refused.status, 403);
   assert.match(refused.json().message, /ALLOWED_HOSTS/);
   assert.deepEqual(calls, []);
+});
+
+test('backups: make, list, download and one a minute', async (t) => {
+  const { req, post, store } = await start(t);
+  assert.deepEqual((await req('/api/backup')).json(), { success: true, enabled: true, newest: null, error: null, backups: [] });
+  assert.equal((await req('/api/backup/download')).status, 404);
+  assert.deepEqual((await post('/api/backup', '{}')).json(), { success: false, message: 'There is no data to back up yet' });
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  assert.equal((await post('/api/backup', '{}', 'text/plain')).status, 415);
+  // The refused attempt with no data does not start the minute.
+  const made = (await post('/api/backup', '{}')).json();
+  assert.equal(made.success, true);
+  assert.match(made.file, /^health-\d{8}T\d{6}Z\.db\.gz$/);
+  const again = await post('/api/backup', '{}');
+  assert.equal(again.status, 429);
+  assert.ok(Number(again.headers['retry-after']) >= 1 && Number(again.headers['retry-after']) <= 60);
+  assert.equal(again.json().success, false);
+  const list = (await req('/api/backup')).json();
+  assert.deepEqual(list.backups.map((b) => [b.file, b.size]), [[made.file, made.size]]);
+  assert.equal(list.newest, list.backups[0].createdAt);
+  for (const p of ['/api/backup/download', `/api/backup/download?file=${made.file}`]) {
+    const got = await req(p);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers['content-type'], 'application/gzip');
+    assert.equal(got.headers['content-disposition'], `attachment; filename="${made.file}"`);
+    assert.equal(Number(got.headers['content-length']), made.size);
+  }
+  for (const file of ['', '../health.db', `..%2F${made.file}`, `./${made.file}`, 'health.db', 'health-20000101T000000Z.db.gz']) {
+    assert.equal((await req(`/api/backup/download?file=${file}`)).status, 404, file);
+  }
+  assert.equal((await req('/api/backup', { headers: { Host: 'evil.example' } })).status, 403);
+  assert.equal((await req('/api/backup/download', { headers: { Host: 'evil.example' } })).status, 403);
+});
+test('backups: a failure shows in the status and the list', async (t) => {
+  const blocker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-srv-')), 'file');
+  fs.writeFileSync(blocker, '');
+  const { req, post, store } = await start(t, { env: { BACKUP_DIR: path.join(blocker, 'x'), BACKUP_ENABLED: 'false' } });
+  t.mock.method(console, 'error', () => {});
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  const failed = (await post('/api/backup', '{}')).json();
+  assert.equal(failed.success, false);
+  assert.match(failed.message, /ENOTDIR/);
+  assert.match((await req('/api/status')).json().backupError, /ENOTDIR/);
+  const list = (await req('/api/backup')).json();
+  assert.equal(list.enabled, false);
+  assert.match(list.error, /ENOTDIR/);
 });

@@ -9,6 +9,8 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { loadConfig, hostName, STATIC_FILES } = require('./config');
 const { createScheduler } = require('./scheduler');
+const { createBackups, FUTURE_SLACK_MS } = require('./backup');
+const { createBackupSchedule } = require('./backup-schedule');
 const { getStore } = require('../store/db');
 const { createAuth } = require('../google/auth');
 const health = require('../google/health-client');
@@ -24,6 +26,7 @@ const MAX_BODY_BYTES = 10 * 1024;
 const ALL_DAYS = 36500; // days=all
 const MAX_HEATMAP_DAYS = 366;
 const MAX_WORKOUTS = 200;
+const MIN_BACKUP_INTERVAL_MS = 60000; // between backups asked for
 // The user settings and the values each accepts.
 const numberIn = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...values) => (v) => v === null || values.includes(v);
@@ -48,8 +51,9 @@ function send(res, status, type, body, headers = {}) {
   res.end(body);
 }
 const json = (res, status, value) => send(res, status, 'application/json', JSON.stringify(value));
-const fail = (res, status, message) => json(res, status, { success: false, message });
-const httpError = (status, message) => Object.assign(new Error(message), { status });
+const fail = (res, status, message, headers) => send(
+  res, status, 'application/json', JSON.stringify({ success: false, message }), headers);
+const httpError = (status, message, headers) => Object.assign(new Error(message), { status, headers });
 
 async function readJson(req) {
   const chunks = [];
@@ -86,7 +90,12 @@ function parseCount(query, name, { fallback, min, max = Number.MAX_SAFE_INTEGER 
   return value;
 }
 
-function createServer({ config, store, auth, scheduler, publicDir }) {
+function backupsFor(config, store) {
+  const { dir, keep, keepWeekly } = config.backup;
+  return createBackups({ store, dir: dir || undefined, keep, keepWeekly });
+}
+
+function createServer({ config, store, auth, scheduler, publicDir, backups = backupsFor(config, store) }) {
   function backfillStatus({ backfilling, backfillError }) {
     const today = localDate(new Date(), config.timeZone || store.getSetting('timeZone') || 'UTC');
     const target = backfillTarget(store, { today, startDate: config.backfillStart });
@@ -150,7 +159,65 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     }
   }
 
+  let askedAt = -Infinity; // the last backup asked for
+
+  async function makeBackup() {
+    if (!backups.hasData()) return { success: false, message: 'There is no data to back up yet' };
+    const now = Date.now();
+    // Backups on disk count too, so that a restart does not reset the minute.
+    let listed = [];
+    try { listed = backups.list(); } catch { /* the backup itself will say why */ }
+    const last = Math.max(askedAt, ...listed.map((b) => b.time).filter((time) => time <= now + FUTURE_SLACK_MS));
+    const wait = Math.min(MIN_BACKUP_INTERVAL_MS, last + MIN_BACKUP_INTERVAL_MS - now);
+    if (wait > 0) {
+      const seconds = Math.ceil(wait / 1000);
+      throw httpError(429, `A backup was just made or tried; try again in ${seconds} s`, { 'Retry-After': String(seconds) });
+    }
+    askedAt = now;
+    try { return { success: true, ...await backups.create() }; }
+    catch (e) { return { success: false, message: e.message }; }
+  }
+
+  function listedBackups() {
+    const iso = (time) => new Date(time).toISOString();
+    let list = [];
+    let newest = null;
+    let error = backups.error();
+    try {
+      list = backups.list();
+      newest = backups.newest();
+    } catch (e) { error = e.message; }
+    return {
+      success: true, enabled: config.backup.enabled, newest: newest && iso(newest.time), error,
+      backups: list.map(({ file, size, time }) => ({ file, size, createdAt: iso(time) })).reverse(),
+    };
+  }
+
+  // `file` must equal a listed name; the path is made from the list's own entry.
+  async function downloadBackup(res, query) {
+    const file = query.get('file');
+    const found = file === null ? backups.newest() : backups.list().find((b) => b.file === file);
+    // Opened before the headers: retention may delete it meanwhile.
+    const handle = found && await fs.promises.open(path.join(backups.dir, found.file), 'r').catch((e) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+    if (!handle) throw httpError(404, 'No such backup');
+    let size;
+    try { ({ size } = await handle.stat()); }
+    catch (e) { await handle.close(); throw e; }
+    res.writeHead(200, {
+      ...baseHeaders('application/gzip'), 'Content-Type': 'application/gzip', 'Content-Length': size,
+      'Content-Disposition': `attachment; filename="${found.file}"`,
+    });
+    // A cut download is short of Content-Length, so it is not taken as complete.
+    await pipeline(handle.createReadStream(), res).catch((e) => {
+      res.destroy();
+      if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[server] backup download: ${e.message}`);
+    });
+  }
+
   const gets = {
+    '/api/backup': listedBackups,
     '/api/day': (query) => data(queries.dayView(store, {
       date: parseDate(query.get('date'), 'date'), timeZone: timeZone(),
     })),
@@ -180,6 +247,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
       return {
         ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
         backfill: backfillStatus(state), tracker: store.getSetting('tracker') ?? null,
+        backupError: backups.error(),
       };
     },
     '/api/insights': (query) => ({ success: true, data: getCachedInsights(store, { days: parseDays(query.get('days')) }) }),
@@ -191,6 +259,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
   };
 
   const posts = {
+    '/api/backup': makeBackup,
     '/api/sync': async () => {
       const { connected, needsReconnect } = auth.status();
       if (!connected || needsReconnect) return { success: false, message: 'Not connected to Google' };
@@ -233,6 +302,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     if (req.method === 'GET') {
       if (pathname === config.callbackPath) return callback(res, query);
       if (pathname === '/api/export') return exportData(req, res, query);
+      if (pathname === '/api/backup/download') return downloadBackup(res, query);
       if (Object.hasOwn(gets, pathname)) return json(res, 200, gets[pathname](query));
       const file = STATIC_FILES.get(pathname);
       if (file) {
@@ -255,7 +325,7 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
     route(req, res).catch((e) => {
       if (!e.status) console.error(`[server] ${req.method} ${req.url.split('?')[0]}: ${e.message}`);
       if (res.headersSent) return res.end();
-      return fail(res, e.status || 500, e.status ? e.message : 'Internal error');
+      return fail(res, e.status || 500, e.status ? e.message : 'Internal error', e.headers);
     });
   });
 }
@@ -288,8 +358,14 @@ function main() {
     },
   });
 
+  const backups = backupsFor(config, store);
+  const nightly = config.backup.enabled ? createBackupSchedule({
+    backups, time: config.backup.time,
+    timeZone: () => config.timeZone || store.getSetting('timeZone') || 'UTC',
+  }) : null;
+
   const publicDir = path.join(__dirname, '../../public');
-  createServer({ config, store, auth, scheduler, publicDir }).listen(config.port, config.host, () => {
+  createServer({ config, store, auth, scheduler, publicDir, backups }).listen(config.port, config.host, () => {
     console.log(`Dashboard on http://${config.host}:${config.port}`);
     if (!auth.status().hasCredentials) console.log(`Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or add credentials.json to ${path.resolve(config.dataDir)}`);
     // In the background: the page is served meanwhile.
@@ -298,9 +374,12 @@ function main() {
       (e) => console.error(`[scores] ${e.message}`),
     );
     scheduler.start();
+    if (nightly) nightly.start();
+    else console.log('Nightly backups are off (BACKUP_ENABLED=false)');
   });
   // As PID 1 in a container, Node ignores these unless handled.
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+  // A backup cut off here leaves only a temp folder, removed by a later one.
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { nightly?.stop(); process.exit(0); });
 }
 
 if (require.main === module) main();
