@@ -168,8 +168,9 @@ function regularity(store, { days, timeZone, date }) {
 function timing(store, end, timeZone) {
   const { workDays, sleepNeedBaseMinutes: needMin } = store.getSettings();
   const sessions = end ? store.getSleepSessions(addDays(end, 1 - TIMING_DAYS), end) : [];
-  // With the work days, so that the page can tell why there is no jetlag.
-  return { ...sleepTiming(sessions, { date: end, workDays, needMin, timeZone }), workDays };
+  // With the work days, so that the page can tell why there is no jetlag, and
+  // the date the windows end on.
+  return { ...sleepTiming(sessions, { date: end, workDays, needMin, timeZone }), workDays, end };
 }
 
 function sleepView(store, { days, timeZone, date = null }) {

@@ -33,7 +33,10 @@
     const title = 'Overnight HRV';
     const sub = night && `Night ending ${UI.fmtDate(night.date)}`;
     const known = samples.filter((s) => s.rmssd != null);
-    if (!known.length) return UI.emptyCard(title, 'Needs one night with HRV readings: none during the latest night.', { sub });
+    if (!known.length) {
+      const why = night ? 'none during the latest night' : 'no night was recorded in this range';
+      return UI.emptyCard(title, `Needs one night with HRV readings: ${why}.`, { sub });
+    }
     const card = UI.card(title, { sub });
     card.append(UI.lineChart({
       title: 'HRV (RMSSD) during the latest night', unit: 'ms', time: true, maxGap: 15 * 60000,
@@ -98,7 +101,8 @@
       sub: vitals && `Result for ${UI.fmtDate(vitals.date)} · resting heart rate`,
     });
     if (!vitals) {
-      const cause = ctx.date ? 'No resting heart rate for the shown day or the day before.' : 'No recent resting heart rate data.';
+      const cause = ctx.date ? 'No resting heart rate recent enough to give a result for the shown date.'
+        : 'No recent resting heart rate data.';
       card.append(UI.emptyState('No data yet',
         `${cause} In general, it needs resting heart rate on two nights in a row and on at least 7 earlier nights.`));
       return card;

@@ -207,6 +207,7 @@
         '[25] does not validate this sum. Only its abstract was read.',
         'The window, the 10-day minimum and the sum itself are app estimates.',
         'Days without data make the total smaller than it may have been.',
+        'A date with only a nap counts as having data, so it adds nearly a full night\'s shortfall even if the night was just not recorded.',
       ],
       refs: [25],
     },

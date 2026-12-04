@@ -110,3 +110,14 @@ test('a night without a start or end is not timed', () => {
   assert.equal(run([night(DATE, { start: null })]).spread.nights, 0);
   assert.equal(run([night(DATE, { end: undefined })]).spread.nights, 0);
 });
+test('bedtimes either side of midnight average to midnight', () => {
+  // Four nights from 23:30 and four from 00:30, each to 07:00.
+  const sessions = back(8).map((d, i) => night(d, { start: i % 2 ? `${d}T00:30:00Z` : `${addDays(d, -1)}T23:30:00Z` }));
+  assert.equal(run(sessions).spread.onsetSdMin, 32);
+  // Mid-sleep 23:30 on free nights and 00:30 on work nights: an hour apart, not 23.
+  const around = (d) => night(d, isFree(d)
+    ? { start: `${addDays(d, -1)}T19:30:00Z`, end: `${d}T03:30:00Z` }
+    : { start: `${addDays(d, -1)}T20:30:00Z`, end: `${d}T04:30:00Z` });
+  const gap = run(back(14).map(around)).jetlag;
+  assert.deepEqual([gap.freeMid, gap.workMid, gap.minutes], [1410, 30, 60]);
+});

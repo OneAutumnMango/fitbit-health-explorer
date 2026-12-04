@@ -31,6 +31,7 @@ test('every view is empty, not broken, with no data', (t) => {
       spread: { onsetSdMin: null, wakeSdMin: null, nights: 0 },
       debt: { minutes: null, days: 0 },
       workDays: [1, 2, 3, 4, 5],
+      end: null,
     },
   });
   assert.deepEqual(q.heatmapView(store, { days: 30, timeZone: 'UTC' }), { days: [] });
@@ -344,6 +345,7 @@ test('sleep: timing ignores the range, follows the date and uses the settings', 
   const all = timing();
   assert.deepEqual(timing({ days: 7 }), all);
   assert.equal(all.spread.nights, 20);
+  assert.equal(all.end, '2026-06-20');
   assert.deepEqual([all.jetlag.freeNights, all.jetlag.workNights, all.jetlag.minutes], [5, 15, 0]);
   assert.deepEqual(all.debt, { minutes: 14 * 80, days: 14 });
   const past = timing({ date: '2026-06-08' });

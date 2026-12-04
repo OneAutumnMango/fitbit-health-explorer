@@ -153,48 +153,52 @@
   const clockText = (min) => (min == null ? '—' : hourText(new Date(2000, 0, 1, 0, min).getTime()));
   const spanText = (days, date) => (date ? `in the ${days} days up to ${UI.fmtDate(date)}` : `in the last ${days} days`);
 
-  // A card of one timing analysis: its stats, or why it has none.
-  function timingCard(title, key, ctx, { items, why }) {
-    const opts = { extra: UI.infoButton(title, key, ctx.openInfo) };
+  // A card of one timing analysis over the `days` dates up to `end`: its stats,
+  // or why it has none.
+  function timingCard(title, key, ctx, { days, end, items, why }) {
+    const opts = {
+      extra: UI.infoButton(title, key, ctx.openInfo),
+      sub: end ? `Last ${days} days, ending ${UI.fmtDate(end)}` : `Last ${days} days`,
+    };
     if (why) return UI.emptyCard(title, why, opts);
     const card = UI.card(title, opts);
     card.append(UI.stats(items));
     return card;
   }
 
-  function jetlagCard({ minutes, freeMid, workMid, freeNights, workNights }, workDays, ctx) {
+  function jetlagCard({ minutes, freeMid, workMid, freeNights, workNights }, { workDays, end }, ctx) {
     const missing = [[3 - freeNights, 'more free night'], [5 - workNights, 'more work night']]
       .filter(([n]) => n > 0).map(([n, noun]) => count(n, noun));
     let why = null;
     if (workDays && (!workDays.length || workDays.length === 7)) why = 'Needs both work days and free days. Set them in Settings.';
     // 28 days hold each weekday 4 times, so one work day never gives 5 nights.
     else if (workDays && workDays.length * 4 < 5) why = 'Needs at least 2 work days a week. Set them in Settings.';
-    else if (missing.length) why = `Needs ${missing.join(' and ')} ${spanText(28, ctx.date)}.`;
-    else if (minutes == null) why = `No average: sleep times ${spanText(28, ctx.date)} are spread all round the clock.`;
-    return timingCard('Social jetlag', 'socialJetlag', ctx, { why, items: [
+    else if (missing.length) why = `Needs ${missing.join(' and ')} ${spanText(28, end)}.`;
+    else if (minutes == null) why = `No average: sleep times ${spanText(28, end)} are spread all round the clock.`;
+    return timingCard('Social jetlag', 'socialJetlag', ctx, { days: 28, end, why, items: [
       UI.stat('Difference', UI.fmtDuration(minutes)),
       UI.stat('Mid-sleep, free days', clockText(freeMid), null, count(freeNights, 'night')),
       UI.stat('Mid-sleep, work days', clockText(workMid), null, count(workNights, 'night')),
     ] });
   }
 
-  function spreadCard({ onsetSdMin, wakeSdMin, nights }, ctx) {
+  function spreadCard({ onsetSdMin, wakeSdMin, nights }, { end }, ctx) {
     let why = null;
-    if (nights < 7) why = `Needs ${count(7 - nights, 'more night')} ${spanText(28, ctx.date)}.`;
-    else if (onsetSdMin == null && wakeSdMin == null) why = `No average: sleep times ${spanText(28, ctx.date)} are spread all round the clock.`;
+    if (nights < 7) why = `Needs ${count(7 - nights, 'more night')} ${spanText(28, end)}.`;
+    else if (onsetSdMin == null && wakeSdMin == null) why = `No average: sleep times ${spanText(28, end)} are spread all round the clock.`;
     const spread = (min) => (min == null ? '—' : `±${UI.fmtDuration(min)}`);
-    return timingCard('Bedtime and wake spread', 'sleepSpread', ctx, { why, items: [
+    return timingCard('Bedtime and wake spread', 'sleepSpread', ctx, { days: 28, end, why, items: [
       UI.stat('Bedtime', spread(onsetSdMin)),
       UI.stat('Wake time', spread(wakeSdMin)),
     ] });
   }
 
-  function debtCard({ minutes, days }, ctx) {
+  function debtCard({ minutes, days }, { end }, ctx) {
     let why = null;
-    if (days < 10) why = `Needs ${10 - days} more ${10 - days === 1 ? 'day' : 'days'} with sleep data ${spanText(14, ctx.date)}.`;
+    if (days < 10) why = `Needs ${10 - days} more ${10 - days === 1 ? 'day' : 'days'} with sleep data ${spanText(14, end)}.`;
     else if (minutes == null) why = 'No sleep need to compare with. Set it in Settings.';
-    return timingCard('Sleep debt', 'sleepDebt', ctx, { why, items: [
-      UI.stat(ctx.date ? `14 days up to ${UI.fmtDate(ctx.date)}` : 'Last 14 days', UI.fmtDuration(minutes), null,
+    return timingCard('Sleep debt', 'sleepDebt', ctx, { days: 14, end, why, items: [
+      UI.stat('Shortfall', UI.fmtDuration(minutes), null,
         `${count(days, 'day')} with data`),
     ] });
   }
@@ -314,9 +318,9 @@
           stageChart(main),
           efficiencyChart(main),
           averagesCard(averages),
-          timing ? jetlagCard(timing.jetlag, timing.workDays, ctx) : null,
-          timing ? spreadCard(timing.spread, ctx) : null,
-          timing ? debtCard(timing.debt, ctx) : null,
+          timing ? jetlagCard(timing.jetlag, timing, ctx) : null,
+          timing ? spreadCard(timing.spread, timing, ctx) : null,
+          timing ? debtCard(timing.debt, timing, ctx) : null,
           spo2Card(spo2Night),
           skinCard(skinTemp),
           breathingCard(respSleep || []),

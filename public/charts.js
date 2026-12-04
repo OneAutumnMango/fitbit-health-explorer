@@ -209,7 +209,13 @@
   function settingRows(key, settings, age) {
     const set = (v, unit = '') => (v == null ? 'Not set' : `${v}${unit}`);
     const sex = ['Sex', set(settings.sex)];
-    if (key === 'sleep') return [['Sleep need', fmtDuration(settings.sleepNeedBaseMinutes)]];
+    if (key === 'sleep' || key === 'sleepDebt') return [['Sleep need', fmtDuration(settings.sleepNeedBaseMinutes)]];
+    if (key === 'socialJetlag' || key === 'weekdays') {
+      // Monday first; Sunday is 0.
+      const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        .filter((_, i) => settings.workDays?.includes((i + 1) % 7));
+      return [['Work days', names.join(', ') || 'None']];
+    }
     if (key === 'load') {
       const maxHr = settings.maxHeartRate != null ? `${settings.maxHeartRate} bpm, your setting`
         : age > 0 ? `${Math.round(208 - 0.7 * age)} bpm, from age` : 'Not set, and no age in the profile';

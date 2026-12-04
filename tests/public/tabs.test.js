@@ -693,7 +693,9 @@ test('recovery charts the HRV of the latest night', async (t) => {
   ] });
   assert.deepEqual(valueRows(cardOf(doc, OVERNIGHT_HRV)), [['41']]);
   const empty = await renderRecovery(t, []);
-  assert.match(cardOf(empty.doc, OVERNIGHT_HRV).textContent, /No data yet.*one night/);
+  const text = cardOf(empty.doc, OVERNIGHT_HRV).textContent;
+  assert.match(text, /No data yet.*no night was recorded in this range/);
+  assert.doesNotMatch(text, /latest night/);
 });
 
 function renderZones(t, rows) {
@@ -784,6 +786,7 @@ function timingCards(t, { jetlag, spread, debt, workDays = [1, 2, 3, 4, 5] } = {
       spread: { onsetSdMin: 42, wakeSdMin: 65, nights: 28, ...spread },
       debt: { minutes: 190, days: 13, ...debt },
       workDays,
+      end: '2026-06-01',
     },
   }, { date, openInfo: (key) => opened.push(key) });
   return { cards: TIMING.map((title) => cardOf(doc, title)), opened };
@@ -798,7 +801,7 @@ test('sleep timing cards show their values, each with an info button', async (t)
     'Difference1h 15m', `Mid-sleep, free days${clock(4, 30)}8 nights`, `Mid-sleep, work days${clock(3, 15)}20 nights`,
   ]);
   assert.deepEqual(statTexts(cards[1]), ['Bedtime±42m', 'Wake time±1h 5m']);
-  assert.deepEqual(statTexts(cards[2]), ['Last 14 days3h 10m13 days with data']);
+  assert.deepEqual(statTexts(cards[2]), ['Shortfall3h 10m13 days with data']);
   for (const card of cards) await card.querySelector('button.info-btn').click();
   assert.deepEqual(opened, ['socialJetlag', 'sleepSpread', 'sleepDebt']);
 });
@@ -807,19 +810,28 @@ test('sleep timing of zero is shown as zero, and one cancelled time as a dash', 
   const { cards } = timingCards(t, { jetlag: { minutes: 0 }, spread: { onsetSdMin: 0, wakeSdMin: null }, debt: { minutes: 0 } });
   assert.equal(statTexts(cards[0])[0], 'Difference0m');
   assert.deepEqual(statTexts(cards[1]), ['Bedtime±0m', 'Wake time—']);
-  assert.match(statTexts(cards[2])[0], /^Last 14 days0m/);
+  assert.match(statTexts(cards[2])[0], /^Shortfall0m/);
 });
 
 test('sleep timing under its minimum says how many more are needed, with an info button', (t) => {
   const { cards } = timingCards(t, {
     jetlag: noJetlag(0, 6), spread: { onsetSdMin: null, wakeSdMin: null, nights: 6 }, debt: { minutes: null, days: 7 },
   });
-  assert.match(cards[0].textContent, /Needs 3 more free nights in the last 28 days\./);
-  assert.match(cards[1].textContent, /Needs 1 more night in the last 28 days\./);
-  assert.match(cards[2].textContent, /Needs 3 more days with sleep data in the last 14 days\./);
+  assert.match(cards[0].textContent, /Needs 3 more free nights in the 28 days up to /);
+  assert.match(cards[1].textContent, /Needs 1 more night in the 28 days up to /);
+  assert.match(cards[2].textContent, /Needs 3 more days with sleep data in the 14 days up to /);
   for (const card of cards) assert.ok(card.querySelector('button.info-btn'));
   const both = timingCards(t, { jetlag: noJetlag(2, 1) }).cards[0];
   assert.match(both.textContent, /Needs 1 more free night and 4 more work nights/);
+});
+
+test('sleep timing cards name their window and the date it ends on', (t) => {
+  for (const fields of [{}, { jetlag: noJetlag(0, 0), spread: { nights: 0 }, debt: { minutes: null, days: 0 } }]) {
+    const { cards } = timingCards(t, fields);
+    [28, 28, 14].forEach((days, i) => {
+      assert.ok(cards[i].textContent.includes(`Last ${days} days, ending ${day('2026-06-01')}`), cards[i].textContent);
+    });
+  }
 });
 
 test('sleep timing needs are counted up to a chosen date', (t) => {
@@ -933,7 +945,7 @@ test('without vitals the card leads with the cause, then the general rule', (t) 
   const rule = 'In general, it needs resting heart rate on two nights in a row and on at least 7 earlier nights.';
   for (const [date, cause] of [
     [null, 'No recent resting heart rate data.'],
-    ['2026-06-01', 'No resting heart rate for the shown day or the day before.'],
+    ['2026-06-01', 'No resting heart rate recent enough to give a result for the shown date.'],
   ]) {
     const { card } = vitalsCard(t, null, date);
     assert.ok(card.querySelector('div.empty-state').querySelector('p').textContent.startsWith(`${cause} ${rule}`), cause);

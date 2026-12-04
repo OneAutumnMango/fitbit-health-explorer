@@ -188,6 +188,11 @@ test('the settings an Info entry uses, as they are now', () => {
   assert.equal(UI.settingRows('fitnessAge', settings, 30).find((r) => r[0] === 'Activity answers')[1], '2 × 1.5 × 5 = 15');
   assert.equal(UI.settingRows('fitnessAge', { ...settings, paIntensity: null }, 30).find((r) => r[0] === 'Activity answers')[1], 'Not complete');
   assert.deepEqual(UI.settingRows('steps', settings, 30), []);
+  assert.deepEqual(UI.settingRows('sleepDebt', settings, 30), [['Sleep need', '7h 30m']]);
+  for (const key of ['socialJetlag', 'weekdays']) {
+    assert.deepEqual(UI.settingRows(key, { workDays: [0, 5, 1] }, 30), [['Work days', 'Mon, Fri, Sun']]);
+  }
+  assert.deepEqual(UI.settingRows('socialJetlag', { workDays: [] }, 30), [['Work days', 'None']]);
 });
 
 test('the backfill text names what Google refused', () => {

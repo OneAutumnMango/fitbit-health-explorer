@@ -457,6 +457,10 @@ test('the refetch runs after the normal history fetch and stores the new fields'
   assert.equal(h.calls.length, 18);
   assert.equal(s.getDailyMetric('2026-05-24').vo2MaxDevice, 42);
   assert.equal(s.getDailyMetric('2026-05-24').bodyFatPct, 18);
+  const stored = s.getDailyMetric('2026-05-24');
+  assert.deepEqual(stored.respSleep, { full: 14 });
+  assert.deepEqual(stored.hrZones, { peak: { min: 160, max: 190 } });
+  assert.deepEqual(stored.zoneMin, { peak: 3 });
 
   const fresh = upgraded(complete({ daily: { cursor: '2026-05-01' } }));
   const other = fakeHealth();

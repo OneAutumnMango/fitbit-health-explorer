@@ -104,3 +104,8 @@ test('the Trends entries say naps are left out of time asleep and efficiency', (
   assert.match(content.stats.weekdays.how.join(' '), /Time asleep and sleep efficiency.*main sleeps only; naps are excluded/);
   assert.match(content.stats.longTerm.how.join(' '), /Time asleep.*main sleeps only; naps are excluded/);
 });
+
+test('sleep debt says that a nap-only date counts as a day with data', () => {
+  const { stats } = require('../../public/info-content');
+  assert.ok(stats.sleepDebt.limits.some((line) => /only a nap.*not recorded/.test(line)));
+});
