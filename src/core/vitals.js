@@ -22,7 +22,8 @@ function contextFor(records, date, key) {
   const base = stats(records.filter((r) => r.date >= from && r.date < date).map((r) => r[key]));
   const found = records.find((r) => r.date === date)?.[key];
   const value = Number.isFinite(found) ? found : null;
-  const z = base.n < CONTEXT_MIN ? null : zScore(value, base);
+  // A constant series of decimals can have an SD just above 0.
+  const z = base.n < CONTEXT_MIN || base.min === base.max ? null : zScore(value, base);
   return { value, z: z == null ? null : Math.round(z * 10) / 10, count: base.n };
 }
 

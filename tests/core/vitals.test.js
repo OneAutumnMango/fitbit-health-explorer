@@ -98,3 +98,35 @@ test('13 context days, or no value on D, give no z', () => {
   assert.deepEqual(context(80, 13).context.hrv, { value: 80, z: null, count: 13 });
   assert.deepEqual(context(undefined).context.hrv, { value: null, z: null, count: 14 });
 });
+
+test('a constant decimal series has no z, though its SD is not exactly 0', () => {
+  const records = [
+    ...run(1, 14, { restingHr: 60, respiratoryRate: 15.3 }),
+    ago(0, { restingHr: 60, respiratoryRate: 16.3 }),
+  ];
+  assert.deepEqual(vitalsWatch(records, END).context.respiratoryRate, { value: 16.3, z: null, count: 14 });
+});
+
+test('64.1 on a 60.1 baseline is an alert despite floating point', () => {
+  const records = [...run(2, 7, { restingHr: 60.1 }), ...run(0, 2, { restingHr: 64.1 })];
+  assert.equal(vitalsWatch(records, END).level, 'alert');
+});
+
+test('an even number of baseline nights can give a fractional median', () => {
+  const records = [...run(2, 4, { restingHr: 60 }), ...run(6, 4, { restingHr: 61 }), ...run(0, 2, { restingHr: 64 })];
+  const result = vitalsWatch(records, END);
+  assert.equal(result.baselineBpm, 60.5);
+  assert.equal(result.level, 'warning');
+});
+
+test('D-30 is inside the context window, D-31 is not', () => {
+  const records = [ago(0, { restingHr: 60 }), ago(30, { hrv: 40 }), ago(31, { hrv: 40 })];
+  assert.equal(vitalsWatch(records, END).context.hrv.count, 1);
+});
+
+test('an alert on the day before the end is still given', () => {
+  const records = [...run(3, 7, { restingHr: 60 }), ...run(1, 2, { restingHr: 64 })];
+  const result = vitalsWatch(records, END);
+  assert.equal(result.date, '2026-03-02');
+  assert.equal(result.level, 'alert');
+});

@@ -112,10 +112,10 @@ function cachedCompare(store, asOf) {
   return newest ? compare(records, newest.date, store.getSettings().sleepNeedBaseMinutes) : null;
 }
 
-// The vitals watch for the view's end date.
-function cachedVitals(store, view) {
-  const { all, end } = metricsAsOf(store, view);
-  return vitalsWatch(all, end);
+// The vitals watch for the shown date, or the newest date with any data: an old
+// result must not pass as current when only the daily records lag behind.
+function cachedVitals(store, { date, timeZone }) {
+  return vitalsWatch(store.getMetricsRange(undefined, date), latestDate(store, timeZone, date));
 }
 
 // Assemble the full insights payload purely from the local store (no network).

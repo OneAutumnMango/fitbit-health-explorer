@@ -119,3 +119,15 @@ test('the vitals watch ends on the newest data, and is null without a dashboard'
   empty.upsertIrn([{ id: 'n', start: '2026-03-02T00:00:00Z', end: null, windows: [] }]);
   assert.equal(getCachedInsights(empty, { now: new Date('2026-03-03T12:00:00Z') }).vitals, null);
 });
+
+test('an old alert is not current when a sample is newer than the daily records', () => {
+  const s = freshStore();
+  for (let i = 0; i < 12; i++) {
+    s.upsertDailyMetric(addDays('2026-06-22', -i), { restingHr: i < 2 ? 70 : 60 });
+  }
+  s.upsertStepMinutes([{ minute: '2026-06-25T10:00:00Z', steps: 5 }]);
+  for (const date of [undefined, '2026-06-25', '2026-07-01']) {
+    assert.equal(getCachedInsights(s, { date, timeZone: 'UTC' }).vitals, null);
+  }
+  assert.equal(getCachedInsights(s, { date: '2026-06-22', timeZone: 'UTC' }).vitals.level, 'alert');
+});
