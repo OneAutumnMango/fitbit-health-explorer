@@ -3,7 +3,8 @@ const assert = require('node:assert');
 const http = require('http');
 const https = require('https');
 const { EventEmitter } = require('events');
-const { getDashboard, getTimeZone, request, SCOPES } = require('../../src/google/health-client');
+const { getDashboard, getTimeZone, request, createFetchers, SCOPES } = require('../../src/google/health-client');
+const parsers = require('../../src/google/parsers');
 
 const NOW = new Date('2026-06-21T23:30:00Z');
 
@@ -177,4 +178,65 @@ test('zero detail values are kept', async () => {
   });
   assert.deepEqual(r.hrv.latest.extra, { hrvDeepRmssd: 0, hrvEntropy: 0, nonRemHr: 0 });
   assert.deepEqual(r.spo2.latest.extra, { spo2Low: 0, spo2High: 0 });
+});
+
+// ---- device VO2 max and body fat ----
+const civil = (day, month = 6) => ({ year: 2026, month, day });
+const vo2Point = (day, vo2Max) => ({ dailyVo2Max: { date: civil(day), vo2Max } });
+const fatPoint = (day, bodyFatPercentageAvg) => ({
+  civilStartTime: { date: civil(day) }, bodyFat: { bodyFatPercentageAvg },
+});
+// Values that are no measurement.
+const NOT_MEASURED = [undefined, null, '', 'soon', NaN, 0, '0', -1];
+
+test('vo2Max lists daily-vo2-max by date and follows every page', async () => {
+  const calls = [];
+  const f = createFetchers('t', { request: async (_t, m, path) => {
+    calls.push({ m, path: decodeURIComponent(path) });
+    return calls.length === 1
+      ? { dataPoints: [vo2Point(1, 42.5), vo2Point(2)], nextPageToken: 'next' }
+      : { dataPoints: [vo2Point(3, '43')] };
+  } });
+  assert.deepEqual(await f.vo2Max('2026-06-01', '2026-06-04'),
+    [{ date: '2026-06-01', vo2MaxDevice: 42.5 }, { date: '2026-06-03', vo2MaxDevice: 43 }]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].m, 'GET');
+  assert.match(calls[0].path, /\/dataTypes\/daily-vo2-max\/dataPoints\?/);
+  assert.match(calls[0].path, /daily_vo2_max\.date >= "2026-06-01" AND daily_vo2_max\.date < "2026-06-04"/);
+});
+
+test('a VO2 max point without a date or a measurement is dropped', () => {
+  for (const value of NOT_MEASURED) assert.equal(parsers.deviceVo2(vo2Point(1, value)), null, String(value));
+  assert.equal(parsers.deviceVo2({}), null);
+  assert.equal(parsers.deviceVo2({ dailyVo2Max: { vo2Max: 42 } }), null);
+});
+
+test('bodyFat posts daily roll-ups in chunks and rounds to one decimal', async () => {
+  const calls = [];
+  const f = createFetchers('t', { request: async (_t, m, path, body) => {
+    calls.push({ m, path, body });
+    return calls.length === 1
+      ? { rollupDataPoints: [fatPoint(1, 18.44), { civilStartTime: { date: civil(2) } }] }
+      : { rollupDataPoints: [fatPoint(20, '19.96')] };
+  } });
+  assert.deepEqual(await f.bodyFat('2026-06-01', '2026-06-21'),
+    [{ date: '2026-06-01', bodyFatPct: 18.4 }, { date: '2026-06-20', bodyFatPct: 20 }]);
+  assert.deepEqual(calls.map((c) => [c.m, c.path]),
+    Array(2).fill(['POST', '/v4/users/me/dataTypes/body-fat/dataPoints:dailyRollUp']));
+  assert.deepEqual(calls[0].body.range, { start: { date: civil(1) }, end: { date: civil(15) } });
+  assert.deepEqual(calls[1].body.range, { start: { date: civil(15) }, end: { date: civil(21) } });
+});
+
+test('a body fat day without a date or a measurement is dropped', () => {
+  for (const value of NOT_MEASURED) assert.equal(parsers.bodyFatDay(fatPoint(1, value)), null, String(value));
+  assert.equal(parsers.bodyFatDay({}), null);
+  assert.equal(parsers.bodyFatDay({ bodyFat: { bodyFatPercentageAvg: 18 } }), null);
+});
+
+test('vo2Max and bodyFat throw what Google answers', async () => {
+  for (const status of [400, 403, 404, 500]) {
+    const f = createFetchers('t', { request: async () => { throw Object.assign(new Error('no'), { status }); } });
+    await assert.rejects(f.vo2Max('2026-06-01', '2026-06-02'), { status });
+    await assert.rejects(f.bodyFat('2026-06-01', '2026-06-02'), { status });
+  }
 });

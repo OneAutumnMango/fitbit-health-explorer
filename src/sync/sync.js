@@ -173,6 +173,8 @@ async function syncExtras({ store, fetchers, from, today, errors }) {
     workouts: async () => store.upsertWorkouts(await fetchers.workouts(from, tomorrow)),
     body: async () => store.upsertBody(await fetchers.body(addDays(today, -89), tomorrow)),
     ecg: async () => store.upsertEcg(await fetchers.ecg(from)),
+    vo2Max: async () => mergeDaily(store, await fetchers.vo2Max(from, tomorrow)),
+    bodyFat: async () => mergeDaily(store, await fetchers.bodyFat(addDays(today, -89), tomorrow)),
     irregularRhythm: async () => store.upsertIrn(await fetchers.irregularRhythm()),
     device: async () => {
       const tracker = await fetchers.device();

@@ -45,6 +45,8 @@ function fakeHealth(fail = {}) {
       workouts: fetcher('workouts', (from) => [{ id: `w-${from}`, start: `${from}T10:00:00Z` }]),
       body: fetcher('body', () => []),
       ecg: fetcher('ecg', () => []),
+      vo2Max: fetcher('vo2Max', (from) => [{ date: from, vo2MaxDevice: 42 }]),
+      bodyFat: fetcher('bodyFat', (from) => [{ date: from, bodyFatPct: 18 }]),
       heartRate: fetcher('heartRate', (from) => [{ minute: `${from.slice(0, 16)}Z`, avg: 60, min: 60, max: 60, n: 1 }]),
       steps: fetcher('steps', () => []),
       spo2: fetcher('spo2', () => []),
@@ -161,7 +163,7 @@ test('a refused stream is marked and tried again on a later day only', async () 
 
 test('the daily stream is refused only when every type in it is', async () => {
   const s = freshStore();
-  const all = Object.fromEntries(['restingHeartRate', 'hrv', 'stepsDaily', 'sleep', 'totals', 'skinTemperature', 'workouts', 'body'].map((n) => [n, 403]));
+  const all = Object.fromEntries(['restingHeartRate', 'hrv', 'stepsDaily', 'sleep', 'totals', 'skinTemperature', 'workouts', 'body', 'vo2Max', 'bodyFat'].map((n) => [n, 403]));
   await step(s, fakeHealth(all));
   assert.deepEqual(cursors(s).daily, { cursor: '2026-06-23', refused: '2026-06-22' });
 });
@@ -363,4 +365,45 @@ test('a daily chunk also rescores the day before it', async () => {
   await step(s, fakeHealth()); // the chunk from 2026-05-24
   assert.equal(cursors(s).daily.cursor, '2026-05-24');
   assert.equal(s.getScores('2026-05-23').recovery, null);
+});
+
+test('a daily chunk fetches and stores VO2 max and body fat', async () => {
+  const s = freshStore();
+  const h = fakeHealth();
+  await step(s, h);
+  for (const name of ['vo2Max', 'bodyFat']) {
+    assert.deepEqual(h.calls.filter((c) => c[0] === name), [[name, '2026-05-24', '2026-06-23']]);
+  }
+  const day = s.getDailyMetric('2026-05-24');
+  assert.equal(day.vo2MaxDevice, 42);
+  assert.equal(day.bodyFatPct, 18);
+  assert.equal(day.distanceM, 5);
+});
+
+test('refused VO2 max and body fat are skipped, remembered and retried', async () => {
+  for (const name of ['vo2Max', 'bodyFat']) {
+    for (const status of [400, 403, 404]) {
+      const s = freshStore();
+      const h = fakeHealth({ [name]: status });
+      await step(s, h);
+      assert.equal(cursors(s).daily.cursor, '2026-05-24', `${name} ${status}`);
+      assert.deepEqual(progress(s).refused, [name]);
+      delete h.fail[name];
+      await drain(s, h, nextDay);
+      assert.equal(progress(s).refused, undefined);
+      const field = name === 'vo2Max' ? 'vo2MaxDevice' : 'bodyFatPct';
+      assert.ok(s.getDailyMetric('2026-05-24')[field]);
+    }
+  }
+});
+
+test('a transient error from VO2 max or body fat leaves the cursor', async () => {
+  for (const name of ['vo2Max', 'bodyFat']) {
+    for (const status of [429, 500, 'network']) {
+      const s = freshStore();
+      await assert.rejects(step(s, fakeHealth({ [name]: status })), `${name} ${status}`);
+      assert.equal(cursors(s).daily.cursor, undefined);
+      assert.deepEqual(cursors(s).missed, undefined);
+    }
+  }
 });

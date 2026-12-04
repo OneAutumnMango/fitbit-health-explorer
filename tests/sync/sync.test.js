@@ -271,7 +271,7 @@ test('storeDashboard: the day uses stored sessions and dates outside the range a
 const HOUR = 3600000;
 function fakeFetchers({ fail = {}, results = {} } = {}) {
   const calls = [];
-  const names = ['heartRate', 'steps', 'spo2', 'totals', 'skinTemperature', 'workouts', 'body', 'ecg', 'irregularRhythm', 'device'];
+  const names = ['heartRate', 'steps', 'spo2', 'totals', 'skinTemperature', 'workouts', 'body', 'ecg', 'irregularRhythm', 'device', 'vo2Max', 'bodyFat'];
   const fetchers = Object.fromEntries(names.map((name) => [name, async (...args) => {
     calls.push([name, ...args]);
     const error = typeof fail[name] === 'function' ? fail[name](...args) : fail[name];
@@ -302,6 +302,8 @@ test('runSync: extra types are fetched over their ranges and stored', async () =
     ecg: [{ id: 'e', start: '2026-06-21T10:00:00Z' }],
     irregularRhythm: [{ id: 'i', start: '2026-06-21T10:00:00Z' }],
     device: { name: 'Charge 6' },
+    vo2Max: [{ date: '2026-06-20', vo2MaxDevice: 41 }, { date: '2026-06-21', vo2MaxDevice: 42.5 }],
+    bodyFat: [{ date: '2026-04-01', bodyFatPct: 19 }, { date: '2026-06-21', bodyFatPct: 18.4 }],
   } });
   const r = await sync(s, x.health);
   assert.deepEqual(r.failed, []);
@@ -310,6 +312,13 @@ test('runSync: extra types are fetched over their ranges and stored', async () =
     assert.deepEqual(x.argsOf(name), [['2026-06-20', '2026-06-23']], name);
   }
   assert.deepEqual(x.argsOf('body'), [['2026-03-25', '2026-06-23']]);
+  assert.deepEqual(x.argsOf('vo2Max'), [['2026-06-20', '2026-06-23']]);
+  assert.deepEqual(x.argsOf('bodyFat'), [['2026-03-25', '2026-06-23']]);
+  assert.equal(s.getDailyMetric('2026-06-20').vo2MaxDevice, 41);
+  assert.equal(s.getDailyMetric('2026-06-21').vo2MaxDevice, 42.5);
+  assert.equal(s.getDailyMetric('2026-06-21').bodyFatPct, 18.4);
+  assert.equal(s.getDailyMetric('2026-04-01').bodyFatPct, 19);
+  assert.equal('vo2MaxDevice' in s.getDailyMetric('2026-04-01'), false);
   assert.equal(x.argsOf('ecg')[0][0], '2026-06-20');
   const day = s.getDailyMetric('2026-06-21');
   assert.equal(day.distanceM, 2000);
@@ -327,7 +336,8 @@ test('runSync: extra types are fetched over their ranges and stored', async () =
 test('runSync: one extra type failing does not stop the others', async () => {
   const names = {
     totals: 'totals', skinTemperature: 'skinTemperature', workouts: 'workouts', body: 'body', ecg: 'ecg',
-    irregularRhythm: 'irregularRhythm', device: 'device', heartRate: 'heartRateSamples',
+    irregularRhythm: 'irregularRhythm', device: 'device', vo2Max: 'vo2Max', bodyFat: 'bodyFat',
+    heartRate: 'heartRateSamples',
     steps: 'stepSamples', spo2: 'spo2Samples',
   };
   for (const [method, label] of Object.entries(names)) {
@@ -345,6 +355,17 @@ test('runSync: a permanently refused extra type does not hold the sync date', as
   const r = await sync(s, extraHealth({ fail: { ecg: refusal(403) } }).health);
   assert.deepEqual(r.failed, ['ecg']);
   assert.equal(s.getSyncState().lastSyncedDate, '2026-06-22');
+});
+
+test('runSync: a refused VO2 max or body fat is listed and the sync date advances', async () => {
+  for (const name of ['vo2Max', 'bodyFat']) {
+    for (const status of [400, 403, 404]) {
+      const s = freshStore();
+      const r = await sync(s, extraHealth({ fail: { [name]: refusal(status) } }).health);
+      assert.deepEqual(r.failed, [name]);
+      assert.equal(s.getSyncState().lastSyncedDate, '2026-06-22', `${name} ${status}`);
+    }
+  }
 });
 
 // ---- intraday samples ----

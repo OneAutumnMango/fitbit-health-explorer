@@ -68,6 +68,8 @@ const EXTRAS = {
   skinTemperature: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.skinTemperature(from, to)),
   workouts: async ({ store, fetchers, from, to }) => store.upsertWorkouts(await fetchers.workouts(from, to)),
   body: async ({ store, fetchers, from, to }) => store.upsertBody(await fetchers.body(from, to)),
+  vo2Max: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.vo2Max(from, to)),
+  bodyFat: async ({ store, fetchers, from, to }) => mergeDaily(store, await fetchers.bodyFat(from, to)),
   // ECG has no end filter, so one request from the target covers every chunk.
   ecg: async ({ store, fetchers, from }) => store.upsertEcg(await fetchers.ecg(from)),
 };

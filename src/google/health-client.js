@@ -378,6 +378,10 @@ function createFetchers(accessToken, { request: send = retryingRequest } = {}) {
     },
     skinTemperature: (from, to) => rows(parsers.skinTemperature, 'daily-sleep-temperature-derivations',
       { pageSize: 1000, ...dates('daily_sleep_temperature_derivations.date', from, to) }),
+    vo2Max: (from, to) => rows(parsers.deviceVo2, 'daily-vo2-max',
+      { pageSize: 1000, ...dates('daily_vo2_max.date', from, to) }),
+    bodyFat: async (from, to) =>
+      (await dailyRollUpRange(call, 'body-fat', from, to)).map(parsers.bodyFatDay).filter(Boolean),
     // ECG can only be filtered from a start time.
     ecg: (from) => rows(parsers.ecg, 'electrocardiogram',
       { pageSize: 100, filter: `electrocardiogram.interval.start_time >= "${midnight(from)}"` }),

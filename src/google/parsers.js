@@ -122,6 +122,20 @@ function skinTemperature(point) {
   return { date: isoDate(v.date), skinTempC: v.nightlyTemperatureCelsius, skinTempBaselineC: v.baselineTemperatureCelsius ?? null };
 }
 
+// The device's own VO2 max. Zero is no measurement.
+function deviceVo2(point) {
+  const v = point.dailyVo2Max;
+  const vo2Max = num(v?.vo2Max);
+  return v?.date && vo2Max > 0 ? { date: isoDate(v.date), vo2MaxDevice: vo2Max } : null;
+}
+
+// The day's average body fat, from a daily roll-up.
+function bodyFatDay(point) {
+  const date = civilToISO(point.civilStartTime);
+  const pct = num(point.bodyFat?.bodyFatPercentageAvg);
+  return date && pct > 0 ? { date, bodyFatPct: Math.round(pct * 10) / 10 } : null;
+}
+
 // Shown exactly as the device reported it; the app does not interpret it.
 function ecg(point) {
   const v = point.electrocardiogram;
@@ -162,5 +176,5 @@ function tracker(devices) {
 
 module.exports = {
   isoDate, civilToISO, num, durationMinutes, heartRateMinutes, stepMinutes, spo2Sample, sleepSession,
-  workout, weight, height, skinTemperature, ecg, irregularRhythm, tracker,
+  workout, weight, height, skinTemperature, deviceVo2, bodyFatDay, ecg, irregularRhythm, tracker,
 };
