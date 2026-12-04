@@ -7,13 +7,16 @@ const google = require('google-auth-library');
 const { SCOPES } = require('./health-client');
 
 const STATE_TTL_MS = 10 * 60 * 1000;
+const TOKEN_TIMEOUT_MS = 30000;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
   catch { return null; }
 }
 
-function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = google.OAuth2Client }) {
+function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = google.OAuth2Client,
+  timeoutMs = TOKEN_TIMEOUT_MS,
+}) {
   const credentialsFile = path.join(dataDir, 'credentials.json');
   const tokenFile = path.join(dataDir, 'token.json');
   let pending = null; // the one outstanding { state, createdAt }
@@ -42,7 +45,19 @@ function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = 
   function client() {
     const c = credentials();
     if (!c) throw new Error('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or add credentials.json to the data folder');
-    return new OAuth2Client(c.client_id, c.client_secret, redirectUri);
+    const oauth = new OAuth2Client(c.client_id, c.client_secret, redirectUri);
+    // Ends the request itself; withDeadline below also covers its retries.
+    if (oauth.transporter) oauth.transporter.defaults = { timeout: timeoutMs };
+    return oauth;
+  }
+
+  // A token call that never answers would block every later sync.
+  function withDeadline(call) {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Google did not answer in time')), timeoutMs);
+    });
+    return Promise.race([call, late]).finally(() => clearTimeout(timer));
   }
 
   function startUrl() {
@@ -64,7 +79,7 @@ function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = 
     }
     if (!code) throw new Error('No authorization code was returned');
     pending = null;
-    const { tokens } = await client().getToken(code);
+    const { tokens } = await withDeadline(client().getToken(code));
     saveToken(tokens);
     needsReconnect = false;
   }
@@ -87,7 +102,7 @@ function createAuth({ dataDir, redirectUri, googleClient = null, OAuth2Client = 
     oauth.setCredentials(token);
     let refreshed;
     try {
-      ({ credentials: refreshed } = await oauth.refreshAccessToken());
+      ({ credentials: refreshed } = await withDeadline(oauth.refreshAccessToken()));
     } catch (e) {
       if (e.response?.data?.error === 'invalid_grant' || /invalid_grant/.test(e.message)) needsReconnect = true;
       throw new Error(`Token refresh failed: ${e.message}`);

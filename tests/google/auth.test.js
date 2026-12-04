@@ -8,7 +8,7 @@ const { SCOPES } = require('../../src/google/health-client');
 
 const REDIRECT = 'http://localhost:8080/oauth/callback';
 
-function setup({ credentials = true, token, refresh } = {}) {
+function setup({ credentials = true, token, refresh, options } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-auth-'));
   if (credentials) {
     fs.writeFileSync(path.join(dataDir, 'credentials.json'), JSON.stringify({ web: { client_id: 'id', client_secret: 'secret' } }));
@@ -30,7 +30,7 @@ function setup({ credentials = true, token, refresh } = {}) {
       return { credentials: { access_token: 'a2', expiry_date: Date.now() + 3600000 } };
     }
   }
-  const auth = createAuth({ dataDir, redirectUri: REDIRECT, OAuth2Client: FakeClient });
+  const auth = createAuth({ dataDir, redirectUri: REDIRECT, OAuth2Client: FakeClient, ...options });
   const tokenFile = path.join(dataDir, 'token.json');
   const state = () => { auth.startUrl(); return calls.authUrl.at(-1).state; };
   const readToken = () => JSON.parse(fs.readFileSync(tokenFile));
@@ -129,4 +129,12 @@ test('a client from the environment works without credentials.json and wins over
     auth.startUrl();
     assert.deepEqual(used, ['env', 'envsecret']);
   }
+});
+
+test('a token call Google never answers is given up', async () => {
+  const never = () => new Promise(() => {});
+  const { auth } = setup({ token: EXPIRED, refresh: never, options: { timeoutMs: 20 } });
+  const keepAlive = setTimeout(() => {}, 1000);
+  await assert.rejects(auth.getAccessToken(), /Token refresh failed: Google did not answer/);
+  clearTimeout(keepAlive);
 });
