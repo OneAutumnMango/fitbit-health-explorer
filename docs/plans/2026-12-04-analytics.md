@@ -103,11 +103,11 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 **Security flag:** `security` (input validation)
 **Does NOT cover:** holidays, rotating rosters.
 
-- [ ] **Step 1: Failing tests**: GET gives `[1,2,3,4,5]`; PUT `[]` and `[0,6]` are saved; PUT `[7]`, `[1,1]`, `[1.5]`, `"1"`, `null` are 400 and change nothing; the dialog has fieldsets with legends `About you`, `Activity`, `Sleep and schedule`; checkboxes `set-day-0`…`set-day-6` reflect the setting and are saved as a sorted array.
-- [ ] **Step 2:** `NT tests/server/server.test.js tests/public/renderer.test.js` → FAIL.
-- [ ] **Step 3: Implement.** Check: array, unique integers 0-6. Fieldsets hold the fields as the spec lists them; checkboxes shown Monday first. Dialog intro: "Used by the scores and sleep timing. Saving recalculates your history."
-- [ ] **Step 4:** same → PASS; check the dialog in both themes in a browser.
-- [ ] **Step 5:** `git commit -m "feat: add work days and group the settings"`
+- [x] **Step 1: Failing tests**: GET gives `[1,2,3,4,5]`; PUT `[]` and `[0,6]` are saved; PUT `[7]`, `[1,1]`, `[1.5]`, `"1"`, `null` are 400 and change nothing; the dialog has fieldsets with legends `About you`, `Activity`, `Sleep and schedule`; checkboxes `set-day-0`…`set-day-6` reflect the setting and are saved as a sorted array.
+- [x] **Step 2:** `NT tests/server/server.test.js tests/public/renderer.test.js` → FAIL.
+- [x] **Step 3: Implement.** Check: array, unique integers 0-6. Fieldsets hold the fields as the spec lists them; checkboxes shown Monday first. Dialog intro: "Used by the scores and sleep timing. Saving recalculates your history."
+- [x] **Step 4:** same → PASS; check the dialog in both themes in a browser.
+- [x] **Step 5:** `git commit -m "feat: add work days and group the settings"`
 
 ### Task 5: Circular clock statistics
 
