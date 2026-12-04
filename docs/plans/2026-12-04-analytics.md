@@ -64,17 +64,17 @@ Input fields: `respiratoryRateSleepSummary.{sampleTime.civilTime.date, fullSleep
 **Security flag:** `none`
 **Does NOT cover:** reconciling zones from other sources.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `hrvSamples` requests `heart-rate-variability` with the wearables family and filter `heart_rate_variability.sample_time.physical_time`.
   - `respiratorySleep`: family wearables, filter `respiratory_rate_sleep_summary.sample_time.physical_time` between UTC midnights; two summaries on one date → the later `sampleTime.physicalTime` wins.
   - `hrZones`: filter `daily_heart_rate_zones.date`. `zoneTime`: dailyRollUp of `time-in-heart-rate-zone`, 20 days → two requests of at most 14.
   - Sync stores all four; a 403 on one leaves the others stored.
   - Backfill: HRV samples are their own stream `hrvSample` (the name `hrv` is already the dashboard type); `fieldsVersion` absent queues `hrv, vo2Max, bodyFat, respiratorySleep, hrZones, zoneTime`; `fieldsVersion: 1` queues only the last three; 2 queues nothing.
   - Probe targets include the four types (zones time under rollups).
-- [ ] **Step 2:** `NT tests/google tests/sync tests/scripts` → FAIL.
-- [ ] **Step 3: Implement.** Add to `createFetchers`; `INTRADAY` in `sync.js` gets `['hrvSamples','upsertHrvSamples','hrvSample','hrvSamples']`; `syncExtras` and backfill `EXTRAS` get the three daily tasks (`mergeDaily`); backfill `INTRADAY` gets `hrvSample`. `FIELDS_VERSION = 2` with `REFETCH = { 1: [...], 2: [...] }`, queueing versions above the stored one. In the spec, replace "All are read from `google-wearables` where the method allows." with "The two sample types are read from `google-wearables`, as other samples are."
-- [ ] **Step 4:** `NT` → PASS (update existing expectations of type lists).
-- [ ] **Step 5:** `git commit -m "feat: sync and backfill the new data types"`
+- [x] **Step 2:** `NT tests/google tests/sync tests/scripts` → FAIL.
+- [x] **Step 3: Implement.** Add to `createFetchers`; `INTRADAY` in `sync.js` gets `['hrvSamples','upsertHrvSamples','hrvSample','hrvSamples']`; `syncExtras` and backfill `EXTRAS` get the three daily tasks (`mergeDaily`); backfill `INTRADAY` gets `hrvSample`. `FIELDS_VERSION = 2` with `REFETCH = { 1: [...], 2: [...] }`, queueing versions above the stored one. In the spec, replace "All are read from `google-wearables` where the method allows." with "The two sample types are read from `google-wearables`, as other samples are."
+- [x] **Step 4:** `NT` → PASS (update existing expectations of type lists).
+- [x] **Step 5:** `git commit -m "feat: sync and backfill the new data types"`
 
 ### Task 3: Show and export the new data
 
