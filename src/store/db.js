@@ -26,12 +26,13 @@ const SYNC_KEY = '_sync';
 
 const TABLES = [
   'daily', 'scores', 'settings', 'intraday_hr', 'intraday_steps', 'intraday_spo2',
-  'sleep_sessions', 'workouts', 'body', 'ecg', 'irn',
+  'intraday_hrv', 'sleep_sessions', 'workouts', 'body', 'ecg', 'irn',
 ];
 const SAMPLES = {
-  hr: { table: 'intraday_hr', key: 'minute' },
-  steps: { table: 'intraday_steps', key: 'minute' },
-  spo2: { table: 'intraday_spo2', key: 'ts' },
+  hr: { table: 'intraday_hr', key: 'minute', unitMs: 60000 },
+  steps: { table: 'intraday_steps', key: 'minute', unitMs: 60000 },
+  spo2: { table: 'intraday_spo2', key: 'ts', unitMs: 1000 },
+  hrvSample: { table: 'intraday_hrv', key: 'ts', unitMs: 1000 },
 };
 
 // A range bound rounded up to the stored precision, without the 'Z', so that
@@ -59,6 +60,7 @@ class DataStore {
       CREATE TABLE IF NOT EXISTS intraday_hr (minute TEXT PRIMARY KEY, avg REAL, min REAL, max REAL, n INTEGER);
       CREATE TABLE IF NOT EXISTS intraday_steps (minute TEXT PRIMARY KEY, steps INTEGER);
       CREATE TABLE IF NOT EXISTS intraday_spo2 (ts TEXT PRIMARY KEY, value REAL);
+      CREATE TABLE IF NOT EXISTS intraday_hrv (ts TEXT PRIMARY KEY, rmssd REAL, sdnn REAL);
       CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, "end" TEXT, date TEXT, is_main INTEGER, json TEXT);
       CREATE TABLE IF NOT EXISTS workouts (id TEXT PRIMARY KEY, start TEXT, json TEXT);
       CREATE TABLE IF NOT EXISTS body (ts TEXT PRIMARY KEY, weight_kg REAL, height_cm REAL);
@@ -171,8 +173,8 @@ class DataStore {
     });
   }
 
-  _samples(kind, columns, unitMs, from, to) {
-    const { table, key } = SAMPLES[kind];
+  _samples(kind, columns, from, to) {
+    const { table, key, unitMs } = SAMPLES[kind];
     return this.db.prepare(
       `SELECT ${columns} FROM ${table} WHERE ${key} >= ? AND ${key} < ? ORDER BY ${key}`
     ).all(bound(from, unitMs), bound(to, unitMs)).map((row) => ({ ...row }));
@@ -198,12 +200,20 @@ class DataStore {
       rows, (r) => [r.ts, r.value]);
   }
 
-  // Instants [from, to), sorted ascending.
-  getHrMinutes(from, to) { return this._samples('hr', 'minute, avg, min, max, n', 60000, from, to); }
-  getStepMinutes(from, to) { return this._samples('steps', 'minute, steps', 60000, from, to); }
-  getSpo2(from, to) { return this._samples('spo2', 'ts, value', 1000, from, to); }
+  upsertHrvSamples(rows) {
+    this._insertAll(
+      `INSERT INTO intraday_hrv (ts, rmssd, sdnn) VALUES (?, ?, ?)
+       ON CONFLICT(ts) DO UPDATE SET rmssd = excluded.rmssd, sdnn = excluded.sdnn`,
+      rows, (r) => [r.ts, r.rmssd ?? null, r.sdnn ?? null]);
+  }
 
-  // Timestamp of the latest stored sample of 'hr', 'steps' or 'spo2', or null.
+  // Instants [from, to), sorted ascending.
+  getHrMinutes(from, to) { return this._samples('hr', 'minute, avg, min, max, n', from, to); }
+  getStepMinutes(from, to) { return this._samples('steps', 'minute, steps', from, to); }
+  getSpo2(from, to) { return this._samples('spo2', 'ts, value', from, to); }
+  getHrvSamples(from, to) { return this._samples('hrvSample', 'ts, rmssd, sdnn', from, to); }
+
+  // Timestamp of the latest stored sample of a kind in SAMPLES, or null.
   newestSample(kind) {
     const { table, key } = SAMPLES[kind];
     return this.db.prepare(`SELECT MAX(${key}) AS newest FROM ${table}`).get().newest;
@@ -226,8 +236,7 @@ class DataStore {
   // Up to `limit` samples of instants [from, to) that come after the timestamp
   // `after`, ascending. For reading a long history in pieces.
   getSamplePage(kind, { from, to, after = '', limit }) {
-    const { table, key } = SAMPLES[kind];
-    const unitMs = kind === 'spo2' ? 1000 : 60000;
+    const { table, key, unitMs } = SAMPLES[kind];
     // One lower bound only: with two, SQLite may scan from the first on every page.
     return this.db.prepare(
       `SELECT * FROM ${table} WHERE ${key} ${after ? '>' : '>='} ? AND ${key} < ? ORDER BY ${key} LIMIT ?`
@@ -373,6 +382,7 @@ class DataStore {
       intradayHr: this.getHrMinutes('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
       intradaySteps: this.getStepMinutes('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
       intradaySpo2: this.getSpo2('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
+      intradayHrv: this.getHrvSamples('0000-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
       sleepSessions: this.getSleepSessions(),
       workouts: this._events('workouts'),
       body: this.getBody(),

@@ -51,6 +51,55 @@ function spo2Sample(point) {
   return ts && value != null ? { ts, value } : null;
 }
 
+// Breaths per minute over the night, whole and by stage.
+function respiratorySleep(point) {
+  const v = point.respiratoryRateSleepSummary;
+  const date = civilToISO(v?.sampleTime?.civilTime);
+  const rate = (stats) => num(stats?.breathsPerMinute);
+  const full = rate(v?.fullSleepStats);
+  if (!date || full == null) return null;
+  return {
+    date,
+    respSleep: { full, deep: rate(v.deepSleepStats), light: rate(v.lightSleepStats), rem: rate(v.remSleepStats) },
+  };
+}
+
+function hrvSample(point) {
+  const v = point.heartRateVariability;
+  const ts = v?.sampleTime?.physicalTime;
+  const rmssd = num(v?.rootMeanSquareOfSuccessiveDifferencesMilliseconds);
+  const sdnn = num(v?.standardDeviationMilliseconds);
+  return ts && (rmssd != null || sdnn != null) ? { ts, rmssd, sdnn } : null;
+}
+
+const ZONES = { LIGHT: 'light', MODERATE: 'moderate', VIGOROUS: 'vigorous', PEAK: 'peak' };
+
+// The day's heart rate zone limits. Unknown zones are ignored.
+function hrZones(point) {
+  const v = point.dailyHeartRateZones;
+  const zones = {};
+  for (const z of v?.heartRateZones || []) {
+    const name = ZONES[z.heartRateZoneType];
+    if (name) zones[name] = { min: num(z.minBeatsPerMinute), max: num(z.maxBeatsPerMinute) };
+  }
+  return v?.date && Object.keys(zones).length ? { date: isoDate(v.date), hrZones: zones } : null;
+}
+
+// Minutes in each zone, from a daily roll-up.
+function zoneTimeDay(point) {
+  const date = civilToISO(point.civilStartTime);
+  const zoneMin = { light: null, moderate: null, vigorous: null, peak: null };
+  let found = false;
+  for (const z of point.timeInHeartRateZone?.timeInHeartRateZones || []) {
+    const name = ZONES[z.heartRateZone];
+    const seconds = num(z.duration?.replace(/s$/, ''));
+    if (!name || seconds == null) continue;
+    zoneMin[name] = Math.round(seconds / 60);
+    found = true;
+  }
+  return date && found ? { date, zoneMin } : null;
+}
+
 function sleepSession(point) {
   const s = point.sleep;
   if (!s) return null;
@@ -175,6 +224,6 @@ function tracker(devices) {
 }
 
 module.exports = {
-  isoDate, civilToISO, num, durationMinutes, heartRateMinutes, stepMinutes, spo2Sample, sleepSession,
-  workout, weight, height, skinTemperature, deviceVo2, bodyFatDay, ecg, irregularRhythm, tracker,
+  isoDate, civilToISO, num, durationMinutes, heartRateMinutes, stepMinutes, spo2Sample, respiratorySleep,
+  hrvSample, hrZones, zoneTimeDay, sleepSession, workout, weight, height, skinTemperature, deviceVo2, bodyFatDay, ecg, irregularRhythm, tracker,
 };

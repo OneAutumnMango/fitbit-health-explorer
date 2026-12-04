@@ -240,3 +240,46 @@ test('vo2Max and bodyFat throw what Google answers', async () => {
     await assert.rejects(f.bodyFat('2026-06-01', '2026-06-02'), { status });
   }
 });
+
+test('respiratorySleep reads each stage and needs the full-sleep rate', () => {
+  const sampleTime = { civilTime: { date: { year: 2026, month: 6, day: 1 } } };
+  assert.deepEqual(parsers.respiratorySleep({ respiratoryRateSleepSummary: {
+    sampleTime, fullSleepStats: { breathsPerMinute: 14.2 }, deepSleepStats: { breathsPerMinute: 13 },
+    remSleepStats: { breathsPerMinute: 15.5 },
+  } }), { date: '2026-06-01', respSleep: { full: 14.2, deep: 13, light: null, rem: 15.5 } });
+  assert.equal(parsers.respiratorySleep({ respiratoryRateSleepSummary: { sampleTime, deepSleepStats: { breathsPerMinute: 13 } } }), null);
+  assert.equal(parsers.respiratorySleep({}), null);
+});
+
+test('hrvSample needs a time and at least one value', () => {
+  const sampleTime = { physicalTime: '2026-06-01T02:00:00Z' };
+  const sample = (v) => parsers.hrvSample({ heartRateVariability: v });
+  assert.deepEqual(sample({
+    sampleTime, rootMeanSquareOfSuccessiveDifferencesMilliseconds: 42.5, standardDeviationMilliseconds: 60,
+  }), { ts: sampleTime.physicalTime, rmssd: 42.5, sdnn: 60 });
+  assert.deepEqual(sample({ sampleTime, standardDeviationMilliseconds: 60 }),
+    { ts: sampleTime.physicalTime, rmssd: null, sdnn: 60 });
+  assert.equal(sample({ sampleTime }), null);
+  assert.equal(sample({ standardDeviationMilliseconds: 60 }), null);
+  assert.equal(parsers.hrvSample({}), null);
+});
+
+test('hrZones reads int64 strings and ignores unknown zones', () => {
+  const date = { year: 2026, month: 6, day: 1 };
+  const zone = (heartRateZoneType, min, max) => ({ heartRateZoneType, minBeatsPerMinute: min, maxBeatsPerMinute: max });
+  assert.deepEqual(parsers.hrZones({ dailyHeartRateZones: {
+    date, heartRateZones: [zone('LIGHT', '100', '120'), zone('PEAK', '160', '220'), zone('OTHER', '1', '2')],
+  } }), { date: '2026-06-01', hrZones: { light: { min: 100, max: 120 }, peak: { min: 160, max: 220 } } });
+  assert.equal(parsers.hrZones({ dailyHeartRateZones: { date, heartRateZones: [] } }), null);
+  assert.equal(parsers.hrZones({}), null);
+});
+
+test('zoneTimeDay turns durations into minutes and leaves absent zones null', () => {
+  const civilStartTime = { date: { year: 2026, month: 6, day: 1 } };
+  const day = (timeInHeartRateZones) => parsers.zoneTimeDay({ civilStartTime, timeInHeartRateZone: { timeInHeartRateZones } });
+  assert.deepEqual(day([{ heartRateZone: 'LIGHT', duration: '600s' }]),
+    { date: '2026-06-01', zoneMin: { light: 10, moderate: null, vigorous: null, peak: null } });
+  assert.equal(day([]), null);
+  assert.equal(day([{ heartRateZone: 'OTHER', duration: '600s' }]), null);
+  assert.equal(parsers.zoneTimeDay({}), null);
+});

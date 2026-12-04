@@ -119,6 +119,26 @@ test('newestSample per kind', () => {
   assert.equal(s.newestSample('spo2'), '2026-06-22T12:00:00Z');
 });
 
+test('HRV samples upsert by time, count as data, page and reset', () => {
+  const s = freshStore();
+  const ts = '2026-06-22T10:00:00Z';
+  const all = ['2026-06-22T00:00:00Z', '2026-06-23T00:00:00Z'];
+  assert.equal(s.hasData(), false);
+  s.upsertHrvSamples([{ ts, rmssd: 40, sdnn: 50 }]);
+  s.upsertHrvSamples([{ ts, rmssd: 45, sdnn: null }]);
+  assert.deepEqual(s.getHrvSamples(...all), [{ ts, rmssd: 45, sdnn: null }]);
+  assert.equal(s.hasData(), true);
+  assert.equal(s.newestSample('hrvSample'), ts);
+  assert.equal(s.oldestSample('hrvSample'), ts);
+  // Bounds are compared at second precision.
+  const page = (from) => s.getSamplePage('hrvSample', { from, to: all[1], limit: 5 });
+  assert.deepEqual(page(ts), [{ ts, rmssd: 45, sdnn: null }]);
+  assert.deepEqual(page('2026-06-22T10:00:01Z'), []);
+  s.reset();
+  assert.deepEqual(s.getHrvSamples(...all), []);
+  assert.equal(s.hasData(), false);
+});
+
 test('intraday bulk upsert is atomic', () => {
   const s = freshStore();
   assert.throws(() => s.upsertStepMinutes([{ minute: '2026-06-22T10:00Z', steps: 1 }, { minute: '2026-06-22T10:01Z', steps: {} }]));
@@ -179,8 +199,9 @@ function fillAll(s) {
   s.upsertBody([{ ts: '2026-06-22T10:00:00Z', weightKg: 80, heightCm: null }]);
   s.upsertEcg([{ id: 'e', start: '2026-06-22T10:00:00Z' }]);
   s.upsertIrn([{ id: 'i', start: '2026-06-22T10:00:00Z' }]);
+  s.upsertHrvSamples([{ ts: '2026-06-22T10:00:00Z', rmssd: 40, sdnn: 50 }]);
 }
-const NEW_KEYS = ['intradayHr', 'intradaySteps', 'intradaySpo2', 'sleepSessions', 'workouts', 'body', 'ecg', 'irn'];
+const NEW_KEYS = ['intradayHr', 'intradaySteps', 'intradaySpo2', 'sleepSessions', 'workouts', 'body', 'ecg', 'irn', 'intradayHrv'];
 
 test('exportAll includes the new tables and reset clears them', () => {
   const s = freshStore();
