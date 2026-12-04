@@ -206,3 +206,40 @@ test('zone minutes alone are enough to show the activity tab', (t) => {
   assert.doesNotMatch(doc.body.textContent, /No activity data yet/);
   assert.deepEqual(valueRows(cardOf(doc, ZONES)), [['0']]);
 });
+
+function latestNight(t, stages, timeline) {
+  const doc = install(t);
+  load('tabs/sleep.js');
+  const night = {
+    date: '2026-06-02', start: '2026-06-01T23:00:00Z', end: '2026-06-02T07:00:00Z',
+    durationMin: 480, asleepMin: 455, efficiency: 95, stages, naps: [],
+  };
+  UI.getTab('sleep').render(doc.body, {
+    nights: [night], averages: { nights: 0 }, regularity: { days: [] }, spo2Night: [], skinTemp: [], timeline,
+  }, { openInfo() {} });
+  return cardOf(doc, 'Latest night');
+}
+
+// Timeline entries of ten minutes each, one after another from bedtime.
+const segmentsOf = (...types) => types.map((type, i) => {
+  const at = (n) => new Date(Date.parse('2026-06-01T23:00:00Z') + n * 600000).toISOString();
+  return { type, start: at(i), end: at(i + 1), minutes: 10 };
+});
+
+test('the latest night shows time awake and the number of awakenings', (t) => {
+  const card = latestNight(t, { AWAKE: 25, LIGHT: 300 }, segmentsOf('LIGHT', 'AWAKE', 'LIGHT', 'AWAKE'));
+  assert.ok(statTexts(card).includes('Time awake25m'));
+  assert.ok(statTexts(card).includes('Awakenings2'));
+});
+
+test('a night without stages shows neither time awake nor awakenings', (t) => {
+  const text = latestNight(t, {}, []).textContent;
+  assert.doesNotMatch(text, /Time awake/);
+  assert.doesNotMatch(text, /Awakenings/);
+});
+
+test('a staged night without an AWAKE stage has zero awakenings and no time awake', (t) => {
+  const card = latestNight(t, { LIGHT: 300, DEEP: 60 }, segmentsOf('LIGHT', 'DEEP'));
+  assert.ok(statTexts(card).includes('Awakenings0'));
+  assert.doesNotMatch(card.textContent, /Time awake/);
+});

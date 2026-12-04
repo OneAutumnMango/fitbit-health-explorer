@@ -90,10 +90,14 @@
 
   function nightCard(night) {
     const card = UI.card('Latest night', { wide: true });
+    const awakeMin = night.stages.AWAKE;
+    const segments = night.stageTimeline || [];
     card.append(
       UI.stats([
         UI.stat('Asleep', UI.fmtDuration(night.asleepMin)),
         UI.stat('In bed', UI.fmtDuration(night.durationMin)),
+        awakeMin != null && UI.stat('Time awake', UI.fmtDuration(awakeMin)),
+        segments.length > 0 && UI.stat('Awakenings', String(segments.filter((s) => s.type === 'AWAKE').length)),
         UI.stat('Bedtime to wake', `${UI.fmtClock(night.start)} – ${UI.fmtClock(night.end)}`, null, UI.fmtDate(night.end)),
       ]),
       timeline(night) || '',
