@@ -355,3 +355,12 @@ test('a permanently refused chunk does not hide the older missed ones', async ()
   assert.deepEqual(asked.map(([from]) => from), ['2026-05-24', '2026-04-24', '2026-04-01']);
   assert.deepEqual(s.getSyncState().backfill.missed.workouts, { from: '2026-05-24', to: '2026-06-23', tried: '2026-06-22' });
 });
+
+test('a daily chunk also rescores the day before it', async () => {
+  const s = freshStore();
+  s.upsertDailyMetric('2026-05-23', { steps: 1 });
+  s.saveScores('2026-05-23', { recovery: 1 });
+  await step(s, fakeHealth()); // the chunk from 2026-05-24
+  assert.equal(cursors(s).daily.cursor, '2026-05-24');
+  assert.equal(s.getScores('2026-05-23').recovery, null);
+});

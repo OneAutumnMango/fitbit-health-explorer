@@ -256,7 +256,7 @@ async function backfillStep({
       // A chunk refused as a whole is retried through the cursor instead.
       if (accepted) {
         remember(store, chunk.refused, { from, to: cursor, today });
-        rescore(store, from, addDays(cursor, -1));
+        rescore(store, addDays(from, -1), addDays(cursor, -1));
       }
     } else {
       from = addDays(cursor, -1);
