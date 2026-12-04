@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const { DataStore } = require('../../src/store/db');
 const { backfillStep, backfillProgress, backfillTarget } = require('../../src/sync/backfill');
+const { runSync } = require('../../src/sync/sync');
 
 const NOW = new Date('2026-06-22T12:00:00Z');
 const freshStore = () => new DataStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-bf-')) }).init();
@@ -405,5 +406,211 @@ test('a transient error from VO2 max or body fat leaves the cursor', async () =>
       assert.equal(cursors(s).daily.cursor, undefined);
       assert.deepEqual(cursors(s).missed, undefined);
     }
+  }
+});
+
+// ---- the one-time refetch of history fetched before the new fields ----
+
+// A store as an earlier version left it: history fetched, no `fieldsVersion`.
+function upgraded(backfill = { daily: { cursor: '2026-05-01' } }) {
+  const s = freshStore();
+  s.setSyncState({ backfill });
+  return s;
+}
+// All streams already at the target, so the next steps are the retries.
+const complete = (extra) => ({
+  ...Object.fromEntries(['daily', 'hr', 'steps', 'spo2'].map((n) => [n, { cursor: '2026-04-01' }])),
+  ...extra,
+});
+const REFETCHED = ['bodyFat', 'hrv', 'vo2Max'];
+const queued = (from) => ({ from, to: '2026-06-23', refetch: true });
+const missedNames = (s) => Object.keys(cursors(s).missed).sort();
+
+test('an upgraded install refetches fetched history once, not reported as refused', async () => {
+  const s = upgraded();
+  const health = fakeHealth();
+  await step(s, health);
+  assert.equal(s.getSyncState().fieldsVersion, 1);
+  assert.deepEqual(missedNames(s), REFETCHED);
+  assert.equal(cursors(s).missed.hrv.from, '2026-05-01');
+  for (const name of REFETCHED) assert.equal(cursors(s).missed[name].refetch, true, name);
+  assert.equal(progress(s).refused, undefined);
+  await drain(s, health);
+  assert.deepEqual(cursors(s).missed, {});
+});
+
+test('the refetch runs after the normal history fetch and stores the new fields', async () => {
+  const s = upgraded(complete());
+  const h = fakeHealth();
+  await drain(s, h);
+  const spans = [['2026-05-24', '2026-06-23'], ['2026-04-24', '2026-05-24'], ['2026-04-01', '2026-04-24']];
+  for (const name of ['dashboard', 'vo2Max', 'bodyFat']) {
+    assert.deepEqual(h.calls.filter((c) => c[0] === name).map((c) => c.slice(1)), spans, name);
+  }
+  assert.equal(h.calls.length, 9);
+  assert.equal(s.getDailyMetric('2026-05-24').vo2MaxDevice, 42);
+  assert.equal(s.getDailyMetric('2026-05-24').bodyFatPct, 18);
+
+  const fresh = upgraded(complete({ daily: { cursor: '2026-05-01' } }));
+  const other = fakeHealth();
+  await step(fresh, other); // the daily chunk below the cursor comes first
+  assert.deepEqual(other.calls[0], ['dashboard', '2026-04-01', '2026-05-01']);
+  assert.deepEqual(cursors(fresh).missed.vo2Max, queued('2026-05-01'));
+});
+
+test('an install with no fetched daily history queues nothing', async () => {
+  for (const backfill of [
+    undefined,
+    { hr: { cursor: '2026-05-01' } },
+    { daily: { failed: '2026-06-01T00:00:00Z' } },
+    { daily: { cursor: '2026-06-23', refused: '2026-06-21' } },
+  ]) {
+    const s = freshStore();
+    if (backfill) s.setSyncState({ backfill });
+    await step(s, fakeHealth());
+    assert.equal(s.getSyncState().fieldsVersion, 1);
+    assert.equal(cursors(s).missed, undefined, JSON.stringify(backfill));
+    // Nor later, once there is a daily cursor.
+    await step(s, fakeHealth());
+    assert.equal(cursors(s).missed, undefined);
+  }
+});
+
+test('a cursor of today is refetched', async () => {
+  const s = upgraded(complete({ daily: { cursor: '2026-06-22' } }));
+  await step(s, fakeHealth(), { startDate: '2026-06-22' });
+  // One chunk was the whole pass.
+  assert.deepEqual(cursors(s).missed.vo2Max ?? cursors(s).missed.bodyFat, queued('2026-06-22'));
+});
+
+test('the refetch is queued even if the first step fails, and only once', async () => {
+  const s = upgraded(complete({ daily: { cursor: '2026-05-01' } }));
+  await assert.rejects(step(s, fakeHealth({ totals: 500 })), /500/);
+  assert.equal(s.getSyncState().fieldsVersion, 1);
+  assert.deepEqual(missedNames(s), REFETCHED);
+
+  const h = fakeHealth();
+  await drain(s, h, at(7));
+  assert.deepEqual(cursors(s).missed, {});
+  h.calls.length = 0;
+  assert.deepEqual(await step(s, h, at(8)), { remaining: false, idle: true });
+  await drain(s, h, nextDay);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(cursors(s).missed, {});
+});
+
+test('a refetch half done survives a restart and goes on from there', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fitbit-bf-'));
+  let s = new DataStore({ dir }).init();
+  s.setSyncState({ backfill: complete() });
+  const first = fakeHealth();
+  await step(s, first); // one chunk of one type
+  const name = REFETCHED.find((n) => cursors(s).missed[n].at);
+  assert.deepEqual(cursors(s).missed[name], { ...queued('2026-04-01'), at: '2026-05-24' });
+  assert.equal(progress(s).refused, undefined);
+  s.db.close();
+
+  s = new DataStore({ dir }).init();
+  const h = fakeHealth();
+  await drain(s, h);
+  assert.equal(first.calls.length + h.calls.length, 9); // nothing asked twice
+  assert.deepEqual(cursors(s).missed, {});
+});
+
+test('a transient failure during the refetch keeps its place and stays unreported', async () => {
+  for (const [name, failing] of [['vo2Max', 'vo2Max'], ['bodyFat', 'bodyFat'], ['hrv', 'sleep']]) {
+    for (const status of [429, 500, 'network']) {
+      const s = upgraded(complete({ missed: { [name]: { ...queued('2026-04-01'), at: '2026-05-24' } } }));
+      s.setSyncState({ fieldsVersion: 1 });
+      const h = fakeHealth({ [failing]: status });
+      await assert.rejects(step(s, h), `${name} ${status}`);
+      assert.deepEqual(cursors(s).missed[name],
+        { ...queued('2026-04-01'), at: '2026-05-24', failed: NOW.toISOString() });
+      assert.equal(progress(s).refused, undefined);
+
+      delete h.fail[failing];
+      h.calls.length = 0;
+      await drain(s, h, at(7));
+      assert.deepEqual(h.calls[0].slice(1), ['2026-04-24', '2026-05-24']);
+      assert.deepEqual(cursors(s).missed, {});
+    }
+  }
+});
+
+test('a refetch type refused for its whole pass is then reported and retried', async () => {
+  for (const name of REFETCHED) {
+    const s = upgraded(complete());
+    const h = fakeHealth({ [name]: 403 });
+    await drain(s, h);
+    assert.deepEqual(cursors(s).missed, { [name]: { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' } });
+    assert.deepEqual(progress(s).refused, [name]);
+    delete h.fail[name];
+    await drain(s, h, nextDay);
+    assert.deepEqual(cursors(s).missed, {});
+  }
+});
+
+test('the refetch takes in a range already missed, and restarts its pass', async () => {
+  const s = upgraded(complete({
+    daily: { cursor: '2026-05-01' },
+    missed: {
+      // Older than the cursor, half way through a pass.
+      hrv: { from: '2026-03-01', to: '2026-04-15', at: '2026-04-01', left: { from: '2026-04-01', to: '2026-04-15' }, failed: '2026-06-22T11:00:00Z' },
+      vo2Max: { from: '2026-05-10', to: '2026-05-20', tried: '2026-06-22' },
+      workouts: { from: '2026-04-01', to: '2026-05-01', tried: '2026-06-22' },
+    },
+  }));
+  await step(s, fakeHealth(), { startDate: '2026-05-01' });
+  const { missed } = cursors(s);
+  // Whichever was worked on first, the others are as queued.
+  assert.equal(missed.hrv.from, '2026-03-01');
+  assert.equal(missed.hrv.to, '2026-06-23');
+  assert.equal(missed.hrv.left, undefined);
+  assert.equal(missed.hrv.failed, undefined);
+  assert.deepEqual(missed.bodyFat && { from: missed.bodyFat.from, to: missed.bodyFat.to }, { from: '2026-05-01', to: '2026-06-23' });
+  assert.deepEqual(missed.workouts, { from: '2026-04-01', to: '2026-05-01', tried: '2026-06-22' });
+  // vo2Max was tried today, but its new range was not.
+  assert.equal(missed.vo2Max.tried, undefined);
+  assert.equal(missed.vo2Max.from, '2026-05-01');
+  assert.deepEqual(progress(s).refused, ['workouts']);
+});
+
+test('a pending gap is fetched before the refetch, and neither is lost', async () => {
+  const s = upgraded(complete());
+  s.setSyncState({ gap: { from: '2026-05-01', to: '2026-05-10' } });
+  const h = fakeHealth();
+  await step(s, h);
+  assert.deepEqual(h.calls[0], ['dashboard', '2026-05-01', '2026-05-10']);
+  assert.equal(s.getSyncState().gap, null);
+  assert.deepEqual(missedNames(s), REFETCHED);
+  assert.deepEqual(cursors(s).missed.hrv, queued('2026-04-01'));
+  await drain(s, h);
+  assert.deepEqual(cursors(s).missed, {});
+});
+
+test('a gap refused during a refetch reports the type and asks for all of it again', async () => {
+  const s = upgraded(complete({ missed: { vo2Max: { ...queued('2026-04-01'), at: '2026-05-24' } } }));
+  s.setSyncState({ fieldsVersion: 1, gap: { from: '2026-05-01', to: '2026-05-10' } });
+  await step(s, fakeHealth({ vo2Max: 403 }));
+  assert.deepEqual(cursors(s).missed.vo2Max, { from: '2026-04-01', to: '2026-06-23', tried: '2026-06-22' });
+  assert.deepEqual(progress(s).refused, ['vo2Max']);
+});
+
+test('another Google account drops the refetch and none is queued for it', async () => {
+  for (const before of [{}, { fieldsVersion: 1 }]) {
+    const s = upgraded(complete());
+    s.setSyncState({ account: 'one', ...before });
+    if (before.fieldsVersion) s.setSyncState({ backfill: complete({ missed: { hrv: queued('2026-04-01') } }) });
+    else await step(s, fakeHealth());
+    const health = {
+      getTimeZone: async () => 'UTC',
+      getAccountId: async () => 'two',
+      getDashboard: async () => ({ profile: { age: 34 }, recovery: {}, activity: {} }),
+    };
+    await runSync({ store: s, accessToken: 't', health, now: NOW });
+    await step(s, fakeHealth());
+    assert.equal(s.getSyncState().fieldsVersion, 1);
+    assert.equal(cursors(s).missed, undefined);
+    assert.equal(cursors(s).daily.cursor, '2026-05-24');
   }
 });

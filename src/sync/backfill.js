@@ -10,6 +10,10 @@ const CHUNK_DAYS = 30;
 const DEFAULT_DAYS = 90;
 // How long a stream that failed gives way to the others.
 const DEFER_MS = 6 * 3600000;
+// Raised when stored history must be fetched again for new fields, and the types
+// that fetch them; retrying `hrv` stores the whole dashboard (SpO2, sleep).
+const FIELDS_VERSION = 1;
+const REFETCH = ['hrv', 'vo2Max', 'bodyFat'];
 // Intraday streams: name -> [fetcher, store method].
 const INTRADAY = {
   hr: ['heartRate', 'upsertHrMinutes'],
@@ -37,7 +41,8 @@ function backfillProgress(store, { target, today }) {
   const cursors = states.filter((s) => !s.refused).map((s) => s.cursor).sort();
   const newest = cursors.at(-1);
   const refused = [...new Set([
-    ...states.filter((s) => s.refused).map((s) => s.name), ...Object.keys(missedTypes(store)),
+    ...states.filter((s) => s.refused).map((s) => s.name),
+    ...Object.entries(missedTypes(store)).filter(([, m]) => !m.refetch).map(([name]) => name),
   ])];
   return {
     done: states.every((s) => s.cursor <= target) && !store.getSyncState().gap,
@@ -115,7 +120,8 @@ async function dailyChunk(context) {
 }
 
 // The types refused in chunks that were otherwise stored are kept in sync state
-// `backfill.missed`: name -> { from, to (exclusive), tried, failed }.
+// `backfill.missed`: name -> { from, to (exclusive), tried, failed }. One with
+// `refetch` has not been refused: it was queued by queueRefetch.
 const missedTypes = (store) => store.getSyncState().backfill?.missed || {};
 
 function saveMissed(store, name, entry) {
@@ -145,6 +151,24 @@ const hull = (a, b) => (a
   ? { from: a.from < b.from ? a.from : b.from, to: a.to > b.to ? a.to : b.to }
   : b);
 
+// Once after an update, queue the history already fetched to be fetched again.
+// A range already missed is taken in, and its pass starts over.
+function queueRefetch(store, today) {
+  const { fieldsVersion, backfill } = store.getSyncState();
+  if (fieldsVersion >= FIELDS_VERSION) return;
+  const from = backfill?.daily?.cursor;
+  const patch = { fieldsVersion: FIELDS_VERSION };
+  if (from && from <= today) {
+    const missed = { ...backfill.missed };
+    for (const name of REFETCH) {
+      missed[name] = { ...hull(missed[name], { from, to: addDays(today, 1) }), refetch: true };
+    }
+    patch.backfill = { ...backfill, missed };
+  }
+  // One write, so that the version is never saved without the queue.
+  store.setSyncState(patch);
+}
+
 // Ask again for one chunk of what was refused (all of it for ECG). A pass walks
 // from the newest chunk to the oldest, one per step, so that a chunk refused for
 // good does not hide the older ones. `at` is where the pass has got to and `left`
@@ -166,8 +190,11 @@ async function retryMissed(context, [name, entry]) {
   }
   if (name !== 'ecg') rescore(store, addDays(from, -1), addDays(at, -1));
   const left = refused ? hull(entry.left, { from, to: at }) : entry.left;
-  if (from > entry.from) saveMissed(store, name, { from: entry.from, to: entry.to, at: from, ...(left && { left }) });
-  else saveMissed(store, name, left ? { ...left, tried: today } : null);
+  if (from > entry.from) {
+    saveMissed(store, name, {
+      from: entry.from, to: entry.to, at: from, ...(left && { left }), ...(entry.refetch && { refetch: true }),
+    });
+  } else saveMissed(store, name, left ? { ...left, tried: today } : null);
 }
 
 // 30 days of the gap left by time offline, newest first. What Google refuses of
@@ -225,6 +252,7 @@ async function backfillStep({
   const zone = timeZone || store.getSetting('timeZone') || 'UTC';
   const today = localDate(now, zone);
   const target = backfillTarget(store, { today, startDate });
+  queueRefetch(store, today);
   const stream = nextStream(streamStates(store, today), { target, today, now });
   const context = { store, accessToken, health, zone, now };
   const remaining = () => !!nextStream(streamStates(store, today), { target, today, now })
