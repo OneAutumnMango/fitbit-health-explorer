@@ -341,3 +341,20 @@ test('the score dialog asks for the shown date; settings does not', async (t) =>
   await settle();
   assert.deepEqual(asked, [{ days: 1, date: null }, { days: 1, date: '2026-06-07' }, { days: 1, date: null }]);
 });
+
+const DEMO_HIDDEN = ['login-btn', 'logout-btn', 'refresh-btn', 'backup-now', 'backup-download'];
+
+test('demo mode says the data is made up and hides what it cannot do', async (t) => {
+  const { $ } = await shell(t, {
+    status: async () => ({ demo: true, hasCredentials: true, connected: true, lastSyncAt: 1 }),
+  });
+  assert.match($('banners').textContent, /Demo mode: this is made-up data\./);
+  for (const id of DEMO_HIDDEN) assert.equal($(id).hidden, true, id);
+  assert.equal($('export-btn').hidden, false);
+});
+
+test('without demo mode there is no demo banner and the buttons show', async (t) => {
+  const { $ } = await shell(t);
+  assert.doesNotMatch($('banners').textContent, /Demo mode/);
+  for (const id of ['logout-btn', 'refresh-btn', 'backup-now', 'backup-download']) assert.equal($(id).hidden, false, id);
+});

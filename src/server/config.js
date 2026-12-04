@@ -76,6 +76,12 @@ function parseBackup(env) {
   };
 }
 
+function parseDemo(value) {
+  const demo = (value || 'false').toLowerCase();
+  if (demo !== 'true' && demo !== 'false') throw new Error('DEMO must be true or false');
+  return demo === 'true';
+}
+
 // A message if backups go outside the data folder, which in a container is
 // likely not a volume.
 function backupDirWarning({ dataDir, backup: { dir } }) {
@@ -106,6 +112,7 @@ function parseGoogleClient(env) {
 function loadConfig(env = process.env) {
   const redirectUri = env.OAUTH_REDIRECT_URI || 'http://localhost:8080/oauth/callback';
   return {
+    demo: parseDemo(env.DEMO),
     port: Number(env.PORT || 8080),
     host: env.HOST || '127.0.0.1',
     dataDir: env.DATA_DIR || './data',

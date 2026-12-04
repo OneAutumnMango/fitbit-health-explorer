@@ -21,12 +21,18 @@ const queries = require('../core/queries');
 const { DATASETS, FORMATS, exportChunks } = require('../core/export');
 const { rescoreAll, ensureScoreVersion, SCORE_VERSION } = require('../core/scoring');
 const { getCachedInsights, getTrends } = require('../core/insights');
+const { demoServices, DEMO_MESSAGE } = require('../demo/demo');
 
 const MAX_BODY_BYTES = 10 * 1024;
 const ALL_DAYS = 36500; // days=all
 const MAX_HEATMAP_DAYS = 366;
 const MAX_WORKOUTS = 200;
 const MIN_BACKUP_INTERVAL_MS = 60000; // between backups asked for
+// What needs Google or backups, as 'METHOD path'; so does the OAuth callback.
+const NOT_IN_DEMO = new Set(['POST /api/sync', 'POST /api/auth/complete', 'POST /api/auth/disconnect',
+  'POST /api/backup', 'GET /api/auth/start', 'GET /api/backup/download']);
+// Demo mode has no backups, and must not look at the real backup folder.
+const NO_BACKUPS = { list: () => [], newest: () => null, warning: () => null, error: () => null };
 // The user settings and the values each accepts.
 const numberIn = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...values) => (v) => v === null || values.includes(v);
@@ -95,10 +101,13 @@ function backupsFor(config, store) {
   return createBackups({ store, dir: dir || undefined, keep, keepWeekly });
 }
 
-function createServer({ config, store, auth, scheduler, publicDir, backups = backupsFor(config, store) }) {
+function createServer({ config, store, auth, scheduler, publicDir, backups: given }) {
+  const backups = config.demo ? NO_BACKUPS : given || backupsFor(config, store);
+
   function backfillStatus({ backfilling, backfillError }) {
     const today = localDate(new Date(), config.timeZone || store.getSetting('timeZone') || 'UTC');
-    const target = backfillTarget(store, { today, startDate: config.backfillStart });
+    // The made-up history is complete, whatever BACKFILL_START says.
+    const target = backfillTarget(store, { today, startDate: config.demo ? null : config.backfillStart });
     return {
       ...backfillProgress(store, { target, today }), running: !!backfilling, error: backfillError || null,
     };
@@ -199,7 +208,7 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
       warning = backups.warning();
     } catch (e) { error = e.message; }
     return {
-      success: true, enabled: config.backup.enabled, newest: newest && iso(newest.time), error, warning,
+      success: true, enabled: !config.demo && config.backup.enabled, newest: newest && iso(newest.time), error, warning,
       backups: list.map(({ file, size, time }) => ({ file, size, createdAt: iso(time) })).reverse(),
     };
   }
@@ -258,7 +267,7 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
       const state = scheduler.status();
       const { running, lastError, lastFailed } = state;
       return {
-        ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
+        ...(config.demo && { demo: true }), ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
         backfill: backfillStatus(state), tracker: store.getSetting('tracker') ?? null,
         backupError: backups.error(), backupWarning: backupWarning(),
       };
@@ -312,6 +321,11 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
     const [pathname, ...rest] = req.url.split('?');
     const query = new URLSearchParams(rest.join('?'));
 
+    if (config.demo && (NOT_IN_DEMO.has(`${req.method} ${pathname}`)
+      || (req.method === 'GET' && pathname === config.callbackPath))) {
+      return fail(res, 403, DEMO_MESSAGE);
+    }
+
     if (req.method === 'GET') {
       if (pathname === config.callbackPath) return callback(res, query);
       if (pathname === '/api/export') return exportData(req, res, query);
@@ -347,6 +361,8 @@ function main() {
   let config;
   try { config = loadConfig(); }
   catch (e) { console.error(e.message); process.exit(1); }
+  // Before anything opens or creates the data folder.
+  if (config.demo) return startDemo(config);
 
   const store = getStore({ dir: config.dataDir });
   // Sleep stored before a time zone change used to keep its old date.
@@ -398,6 +414,20 @@ function main() {
   // As PID 1 in a container, Node ignores these unless handled.
   // A backup cut off here leaves only a temp folder, removed by a later one.
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { nightly?.stop(); process.exit(0); });
+}
+
+// Made-up data in a temporary folder, removed when the process ends. Nothing here
+// touches the data or backup folders, reads credentials or calls Google.
+function startDemo(config) {
+  let services;
+  process.on('exit', () => services?.close());
+  // Registered first: a signal during seeding then waits for it to finish.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
+  services = demoServices({ timeZone: config.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
+  const publicDir = path.join(__dirname, '../../public');
+  createServer({ config, ...services, publicDir }).listen(config.port, config.host, () => {
+    console.log(`Dashboard on http://${config.host}:${config.port} (demo mode: made-up data)`);
+  });
 }
 
 if (require.main === module) main();

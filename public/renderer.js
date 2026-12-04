@@ -214,6 +214,7 @@
 
   function bannerMessages() {
     const messages = [];
+    if (status.demo) messages.push('Demo mode: this is made-up data.');
     if (status.backupError) messages.push('Backup failed: ' + status.backupError);
     if (status.backupWarning) messages.push('Backup warning: ' + status.backupWarning);
     if (!status.hasCredentials) messages.push('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then restart');
@@ -247,8 +248,10 @@
     $('status-dot').className = 'status-dot' + (live ? ' connected' : '');
     setText('status-text', live ? 'Connected' : needsReconnect ? 'Reconnect needed' : 'Not connected');
     dateInput.setAttribute('max', UI.localToday()); // moves on at midnight
-    loginBtn.hidden = live;
-    logoutBtn.hidden = !connected;
+    const demo = !!status.demo; // nothing there to connect, sync or back up
+    loginBtn.hidden = demo || live;
+    logoutBtn.hidden = demo || !connected;
+    for (const id of ['refresh-btn', 'backup-now', 'backup-download']) $(id).hidden = demo;
     refreshBtn.disabled = !live;
     // While busy the button stays focusable, so keyboard focus is not lost.
     refreshBtn.setAttribute('aria-disabled', String(isUpdating()));
@@ -450,6 +453,7 @@
     const text = latest
       ? `Last backup ${new Date(res.newest).toLocaleString()} (${size < 1e5 ? `${Math.ceil(size / 1000)} kB` : `${(size / 1e6).toFixed(1)} MB`}).`
       : 'No backup yet.';
+    if (status?.demo) { $('backup-state').textContent = 'Backups are off in demo mode.'; return; }
     $('backup-state').textContent = res.enabled ? text : `${text} Nightly backups are off.`;
     busy('backup-download', !latest);
     if (res.error) $('backup-message').textContent = `Backup failed: ${res.error}`;

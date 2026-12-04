@@ -83,3 +83,10 @@ test('sync interval and backfill pause are configurable within limits', () => {
   }
   assert.throws(() => loadConfig({ BACKFILL_STEP_DELAY_SECONDS: 'x' }), /BACKFILL_STEP_DELAY_SECONDS/);
 });
+test('DEMO is off unless true', () => {
+  assert.equal(loadConfig({}).demo, false);
+  assert.equal(loadConfig({ DEMO: '' }).demo, false);
+  assert.equal(loadConfig({ DEMO: 'false' }).demo, false);
+  assert.equal(loadConfig({ DEMO: 'true' }).demo, true);
+  assert.throws(() => loadConfig({ DEMO: 'yes' }), /DEMO must be true or false/);
+});
