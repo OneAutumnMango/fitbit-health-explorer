@@ -156,6 +156,59 @@
       ],
       refs: [16, 21],
     },
+    socialJetlag: {
+      title: 'Social jetlag',
+      label: 'adapted from research',
+      what: 'How far your sleep moves between work days and free days: the gap between your usual mid-sleep on each.',
+      how: [
+        'Mid-sleep is the time halfway between falling asleep and waking, from main sleeps, not naps.',
+        'A night is a work night if the date it ends on is one of your work days.',
+        'The difference between the mean mid-sleep of free nights and of work nights, without a sign [23].',
+        'Times are averaged on a circle, so 23:30 and 00:30 average to midnight.',
+        'Over the 28 days ending on the date, needing at least 3 free and 5 work nights (app estimates).',
+      ],
+      inputs: 'Start and end of your main sleeps and your work days from Settings.',
+      limits: [
+        '[23] is a review that gives the formula (a secondary source).',
+        'Work days repeat weekly: shift rotas, holidays and one-off days off are not known to the app, and day sleep is not handled.',
+        'The window and the minimum numbers of nights are app estimates.',
+      ],
+      refs: [23],
+    },
+    sleepSpread: {
+      title: 'Bedtime and wake spread',
+      label: 'adapted from research',
+      what: 'How much the time you fall asleep and the time you wake vary. Smaller means more regular [24].',
+      how: [
+        'The standard deviation of sleep onset and of wake time of your main sleeps, not naps.',
+        'Times are taken on a circle, so 23:30 and 00:30 are one hour apart.',
+        'Over the 28 days ending on the date, needing at least 7 nights (app estimates).',
+      ],
+      inputs: 'Start and end of your main sleeps.',
+      limits: [
+        'Only the abstract of the consensus statement [24] was read.',
+        'The window and the 7-night minimum are app estimates.',
+      ],
+      refs: [24],
+    },
+    sleepDebt: {
+      title: 'Sleep debt',
+      label: 'app estimate',
+      what: 'How much sleep you fell short of your need over the last two weeks.',
+      how: [
+        'For each of the 14 days ending on the date, your sleep need minus minutes asleep, naps included, if that is above zero. The shortfalls are added up.',
+        'A longer sleep does not repay a shortfall.',
+        'Needs at least 10 days with data. Missing days are not counted.',
+        'The 14 days follow the length of the experiment in [25].',
+      ],
+      inputs: 'Minutes asleep and your sleep need setting.',
+      limits: [
+        '[25] does not validate this sum. Only its abstract was read.',
+        'The window, the 10-day minimum and the sum itself are app estimates.',
+        'Days without data make the total smaller than it may have been.',
+      ],
+      refs: [25],
+    },
   };
 
   const references = [
@@ -181,6 +234,9 @@
     { n: 20, authors: 'Nes BM, Janszky I, Vatten LJ, Nilsen TIL, Aspenes ST, Wisloff U', journal: 'Med Sci Sports Exerc', year: 2011, note: 'Original equations, 43(11):2024-30, PMID 21502897. Abstract only: coefficients not verified.' },
     { n: 21, authors: 'Paluch AE et al.', journal: 'Circulation', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/36537288/' },
     { n: 22, url: 'https://fitnessage.miahealth.no/en', note: 'NTNU CERG-linked fitness calculator.' },
+    { n: 23, authors: 'Caliandro R et al.', year: 2021, url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8707256/', note: 'Review (secondary source), giving Wittmann\'s formula.' },
+    { n: 24, authors: 'Sletten TL et al.', year: 2023, url: 'https://pubmed.ncbi.nlm.nih.gov/37684151/', note: 'National Sleep Foundation consensus statement. Abstract only.' },
+    { n: 25, authors: 'Van Dongen HPA et al.', year: 2003, url: 'https://pubmed.ncbi.nlm.nih.gov/12683469/', note: 'Abstract only. Its experiment lasted 14 days.' },
   ];
 
   // Heart rhythm data is not a score, so it has no label or references.

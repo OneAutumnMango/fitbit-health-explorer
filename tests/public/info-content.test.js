@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const content = require('../../public/info-content');
 
-const KEYS = ['hrvStatus', 'recovery', 'sleep', 'sri', 'load', 'fitnessAge', 'wearTime', 'restingHr', 'steps'];
+const KEYS = ['hrvStatus', 'recovery', 'sleep', 'sri', 'load', 'fitnessAge', 'wearTime', 'restingHr', 'steps',
+  'socialJetlag', 'sleepSpread', 'sleepDebt'];
 
 test('every score has a complete entry', () => {
   assert.deepEqual(Object.keys(content.stats).sort(), [...KEYS].sort());
@@ -33,7 +34,8 @@ test('links are the ones in the sources check', () => {
   const fs = require('fs');
   const path = require('path');
   const read = (f) => fs.readFileSync(path.join(__dirname, '../../docs', f), 'utf8');
-  const sources = read('research/2026-12-03-sources-check.md') + read('specs/2026-12-03-server-dashboard-features-design.md');
+  const sources = read('research/2026-12-03-sources-check.md') + read('specs/2026-12-03-server-dashboard-features-design.md')
+    + read('specs/2026-12-04-analytics-design.md');
   for (const r of content.references) if (r.url) assert.ok(sources.includes(r.url), r.url);
 });
 
@@ -57,4 +59,15 @@ test('sleep duration cites Watson, not the wrong paper', () => {
 test('load covers its trends, and heart rhythm data has a note', () => {
   assert.match(content.stats.load.how.join(' '), /7-day and 28-day/);
   assert.match(content.heartRhythm.join(' '), /not a diagnosis/i);
+});
+
+test('sleep timing entries carry the labels and references of the spec', () => {
+  const entry = (key) => [content.stats[key].label, content.stats[key].refs];
+  assert.deepEqual(entry('socialJetlag'), ['adapted from research', [23]]);
+  assert.deepEqual(entry('sleepSpread'), ['adapted from research', [24]]);
+  assert.deepEqual(entry('sleepDebt'), ['app estimate', [25]]);
+  const note = (n) => content.references.find((r) => r.n === n).note;
+  assert.match(note(23), /review/i);
+  assert.match(note(24), /abstract only/i);
+  assert.match(note(25), /abstract only/i);
 });

@@ -26,6 +26,12 @@ test('every view is empty, not broken, with no data', (t) => {
     nights: [],
     averages: { nights: 0, durationMin: null, asleepMin: null, efficiency: null, stages: {} },
     regularity: { days: [], sri: null }, spo2Night: [], skinTemp: [], respSleep: [], hrvNight: [],
+    timing: {
+      jetlag: { minutes: null, freeMid: null, workMid: null, freeNights: 0, workNights: 0 },
+      spread: { onsetSdMin: null, wakeSdMin: null, nights: 0 },
+      debt: { minutes: null, days: 0 },
+      workDays: [1, 2, 3, 4, 5],
+    },
   });
   assert.deepEqual(q.heatmapView(store, { days: 30, timeZone: 'UTC' }), { days: [] });
   assert.deepEqual(q.bodyView(store, { days: 30, timeZone: 'UTC' }), { weight: [], height: null, bmi: [], bodyFat: [] });
@@ -327,4 +333,22 @@ test('training rows carry the zone minutes and bounds, up to the chosen date', (
   store.upsertDailyMetric('2026-06-03', { zoneMin });
   assert.deepEqual(q.trainingView(store, { days: 30, timeZone: 'UTC', date: '2026-06-02' }).map((r) => r.date),
     ['2026-06-01', '2026-06-02']);
+});
+
+test('sleep: timing ignores the range, follows the date and uses the settings', (t) => {
+  const store = open(t);
+  // 2026-06-01 to 06-20, each night 00:00 to 07:00 on the date it ends.
+  const dates = Array.from({ length: 20 }, (_, i) => `2026-06-${String(i + 1).padStart(2, '0')}`);
+  store.upsertSleepSessions(dates.map((d) => session(`${d}T00:00:00Z`, `${d}T07:00:00Z`)), 'UTC');
+  const timing = (extra) => q.sleepView(store, { days: 30, timeZone: 'UTC', ...extra }).timing;
+  const all = timing();
+  assert.deepEqual(timing({ days: 7 }), all);
+  assert.equal(all.spread.nights, 20);
+  assert.deepEqual([all.jetlag.freeNights, all.jetlag.workNights, all.jetlag.minutes], [5, 15, 0]);
+  assert.deepEqual(all.debt, { minutes: 14 * 80, days: 14 });
+  const past = timing({ date: '2026-06-08' });
+  assert.deepEqual([past.spread.nights, past.debt.days], [8, 8]);
+  store.updateSettings({ workDays: [], sleepNeedBaseMinutes: 420 });
+  const changed = timing();
+  assert.deepEqual([changed.workDays, changed.jetlag.workNights, changed.debt.minutes], [[], 0, 14 * 20]);
 });

@@ -5,6 +5,7 @@
 const { addDays } = require('./baselines');
 const { localDate, dayBounds } = require('./dates');
 const formulas = require('./formulas');
+const { sleepTiming } = require('./sleep-timing');
 const { sleepDays } = require('./scoring');
 const { mainSleep } = require('../sync/sync');
 
@@ -12,6 +13,7 @@ const MINUTE = 60000;
 const HISTOGRAM_BIN = 5;
 const WEAR_GAP = 5 * MINUTE;
 const MAX_REGULARITY_DAYS = 28;
+const TIMING_DAYS = 28;
 const NOTICE_DAYS = 14;
 
 const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
@@ -160,6 +162,14 @@ function regularity(store, { days, timeZone, date }) {
   };
 }
 
+// Its own windows, whatever the range shown.
+function timing(store, end, timeZone) {
+  const { workDays, sleepNeedBaseMinutes: needMin } = store.getSettings();
+  const sessions = end ? store.getSleepSessions(addDays(end, 1 - TIMING_DAYS), end) : [];
+  // With the work days, so that the page can tell why there is no jetlag.
+  return { ...sleepTiming(sessions, { date: end, workDays, needMin, timeZone }), workDays };
+}
+
 function sleepView(store, { days, timeZone, date = null }) {
   const end = latestDate(store, timeZone, date);
   const start = end && addDays(end, 1 - days);
@@ -173,6 +183,7 @@ function sleepView(store, { days, timeZone, date = null }) {
     nights,
     averages: sleepAverages(nights),
     regularity: regularity(store, { days, timeZone, date }),
+    timing: timing(store, end, timeZone),
     spo2Night: night ? store.getSpo2(night.start, night.end) : [],
     skinTemp: metrics
       .filter((r) => r.skinTempC != null)

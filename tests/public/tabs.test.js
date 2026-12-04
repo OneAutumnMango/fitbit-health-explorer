@@ -768,3 +768,78 @@ test('overnight HRV names its night, which may be before the header date', async
     assert.equal(subOf(cardOf(doc, OVERNIGHT_HRV)), `Night ending ${day('2026-06-01')}`);
   }
 });
+
+const TIMING = ['Social jetlag', 'Bedtime and wake spread', 'Sleep debt'];
+
+// The three sleep timing cards, drawn with `timing` and the header date `date`.
+function timingCards(t, { jetlag, spread, debt, workDays = [1, 2, 3, 4, 5] } = {}, date = null) {
+  const doc = install(t);
+  load('tabs/sleep.js');
+  const opened = [];
+  UI.getTab('sleep').render(doc.body, {
+    nights: [], averages: { nights: 0 }, regularity: { days: [] }, spo2Night: [], timeline: [],
+    skinTemp: [{ date: '2026-06-01', value: 33 }],
+    timing: {
+      jetlag: { minutes: 75, freeMid: 270, workMid: 195, freeNights: 8, workNights: 20, ...jetlag },
+      spread: { onsetSdMin: 42, wakeSdMin: 65, nights: 28, ...spread },
+      debt: { minutes: 190, days: 13, ...debt },
+      workDays,
+    },
+  }, { date, openInfo: (key) => opened.push(key) });
+  return { cards: TIMING.map((title) => cardOf(doc, title)), opened };
+}
+
+const noJetlag = (freeNights, workNights) => ({ minutes: null, freeMid: null, workMid: null, freeNights, workNights });
+
+test('sleep timing cards show their values, each with an info button', async (t) => {
+  const { cards, opened } = timingCards(t);
+  const clock = (h, m) => new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  assert.deepEqual(statTexts(cards[0]), [
+    'Difference1h 15m', `Mid-sleep, free days${clock(4, 30)}8 nights`, `Mid-sleep, work days${clock(3, 15)}20 nights`,
+  ]);
+  assert.deepEqual(statTexts(cards[1]), ['Bedtime±42m', 'Wake time±1h 5m']);
+  assert.deepEqual(statTexts(cards[2]), ['Last 14 days3h 10m13 days with data']);
+  for (const card of cards) await card.querySelector('button.info-btn').click();
+  assert.deepEqual(opened, ['socialJetlag', 'sleepSpread', 'sleepDebt']);
+});
+
+test('sleep timing of zero is shown as zero, and one cancelled time as a dash', (t) => {
+  const { cards } = timingCards(t, { jetlag: { minutes: 0 }, spread: { onsetSdMin: 0, wakeSdMin: null }, debt: { minutes: 0 } });
+  assert.equal(statTexts(cards[0])[0], 'Difference0m');
+  assert.deepEqual(statTexts(cards[1]), ['Bedtime±0m', 'Wake time—']);
+  assert.match(statTexts(cards[2])[0], /^Last 14 days0m/);
+});
+
+test('sleep timing under its minimum says how many more are needed, with an info button', (t) => {
+  const { cards } = timingCards(t, {
+    jetlag: noJetlag(0, 6), spread: { onsetSdMin: null, wakeSdMin: null, nights: 6 }, debt: { minutes: null, days: 7 },
+  });
+  assert.match(cards[0].textContent, /Needs 3 more free nights in the last 28 days\./);
+  assert.match(cards[1].textContent, /Needs 1 more night in the last 28 days\./);
+  assert.match(cards[2].textContent, /Needs 3 more days with sleep data in the last 14 days\./);
+  for (const card of cards) assert.ok(card.querySelector('button.info-btn'));
+  const both = timingCards(t, { jetlag: noJetlag(2, 1) }).cards[0];
+  assert.match(both.textContent, /Needs 1 more free night and 4 more work nights/);
+});
+
+test('sleep timing needs are counted up to a chosen date', (t) => {
+  const { cards } = timingCards(t, { jetlag: noJetlag(3, 2) }, '2026-06-01');
+  assert.ok(cards[0].textContent.includes(`Needs 3 more work nights in the 28 days up to ${day('2026-06-01')}.`));
+});
+
+test('social jetlag without both kinds of day points to Settings', (t) => {
+  for (const workDays of [[], [0, 1, 2, 3, 4, 5, 6]]) {
+    const [card] = timingCards(t, { jetlag: noJetlag(0, 28), workDays }).cards;
+    assert.match(card.textContent, /Needs both work days and free days\. Set them in Settings\./);
+  }
+});
+
+test('sleep timing with enough nights but no average never asks for more', (t) => {
+  const { cards } = timingCards(t, {
+    jetlag: noJetlag(3, 5), spread: { onsetSdMin: null, wakeSdMin: null, nights: 7 }, debt: { minutes: null, days: 12 },
+  });
+  assert.match(cards[0].textContent, /No average/);
+  assert.match(cards[1].textContent, /No average/);
+  assert.match(cards[2].textContent, /No sleep need/);
+  for (const card of cards) assert.doesNotMatch(card.textContent, /Needs|more|-\d/);
+});
