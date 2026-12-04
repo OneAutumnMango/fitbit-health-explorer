@@ -38,9 +38,9 @@
         Object.entries(options).filter(([, value]) => value)).toString(),
       // Fetch the whole file once, so that an error, or a download cut part way,
       // is shown instead of saved.
-      fetchExport: async (url) => {
+      fetchExport: async (url, { signal } = {}) => {
         try {
-          const res = await fetchFn(url);
+          const res = await fetchFn(url, { signal });
           if (!res.ok) {
             const body = await res.json().catch(() => null);
             return { success: false, message: body?.message || `HTTP ${res.status}` };

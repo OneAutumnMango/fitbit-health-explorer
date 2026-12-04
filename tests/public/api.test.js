@@ -81,4 +81,8 @@ test('an export is fetched once; an error reply or a cut one is reported', async
   });
   assert.deepEqual(await good.fetchExport('/x'), { success: true, blob: 'BLOB', name: 'fitbit-ecg.csv' });
   assert.equal(calls, 1);
+  let options;
+  const signal = new AbortController().signal;
+  await createApi(async (_url, o) => { options = o; throw new Error('aborted'); }).fetchExport('/x', { signal });
+  assert.equal(options.signal, signal);
 });

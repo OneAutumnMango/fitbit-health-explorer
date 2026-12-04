@@ -280,6 +280,7 @@
   function closeDialog(dialog) {
     if (dialog.hidden) return;
     dialog.hidden = true;
+    if (dialog.id === 'export-modal') cancelExport();
     const opener = openers.get(dialog);
     if (!opener) return;
     if (opener.el.isConnected) opener.el.focus();
@@ -344,12 +345,17 @@
     openDialog($('export-modal'));
   });
 
-  let exporting = false;
+  let exporting = null; // aborts the download being prepared
   // Not `disabled`, so that keyboard focus stays on the button.
-  function setExporting(on) {
-    exporting = on;
-    $('export-submit').setAttribute('aria-disabled', String(on));
-    $('export-submit').textContent = on ? 'Preparing…' : 'Download';
+  function setExporting(request) {
+    exporting = request;
+    $('export-submit').setAttribute('aria-disabled', String(!!request));
+    $('export-submit').textContent = request ? 'Preparing…' : 'Download';
+  }
+  function cancelExport() {
+    if (!exporting) return;
+    exporting.abort();
+    setExporting(null);
   }
 
   $('export-form').addEventListener('submit', async (e) => {
@@ -359,9 +365,11 @@
     const reversed = from && to && from > to;
     $('export-message').textContent = reversed ? 'The start date is after the end date.' : '';
     if (reversed) return;
-    setExporting(true);
-    const res = await api.fetchExport(api.exportUrl({ dataset, format, from, to }));
-    setExporting(false);
+    const request = new AbortController();
+    setExporting(request);
+    const res = await api.fetchExport(api.exportUrl({ dataset, format, from, to }), { signal: request.signal });
+    if (request.signal.aborted) return; // the dialog was closed
+    setExporting(null);
     if (!res.success) { $('export-message').textContent = `Export failed: ${res.message}`; return; }
     const href = URL.createObjectURL(res.blob);
     const link = h('a', { href, download: res.name });

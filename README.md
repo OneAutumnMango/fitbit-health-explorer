@@ -66,7 +66,8 @@ In CSV, text that starts like a spreadsheet formula gets a leading `'`. ECG CSV 
 one row per waveform sample (`sample`, `value`), with the recording's details
 repeated; a 30-second recording is about 7,500 rows, so use the dates to stay within
 a spreadsheet's row limit. JSON keeps one record per ECG. The page fetches the whole
-file before saving it, so a failed export is shown and nothing is saved.
+file before saving it, so a failed export is shown and nothing is saved. Closing the
+dialog while it prepares cancels the export.
 
 ## Prerequisites
 

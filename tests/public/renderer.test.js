@@ -108,3 +108,28 @@ test('only changes of state are announced, not the age of the data', async (t) =
   assert.doesNotMatch(html, /id="updated"[^>]*role=/);
   assert.match(html, /id="announce"[^>]*role="status"/);
 });
+
+test('closing the export dialog while it prepares aborts it and saves nothing', async (t) => {
+  const pending = [];
+  const { doc, $ } = await shell(t, {
+    fetchExport: (_url, { signal }) => new Promise((resolve) => pending.push({ signal, resolve })),
+  });
+  const links = [];
+  const append = doc.body.append.bind(doc.body);
+  doc.body.append = (...nodes) => { links.push(...nodes); append(...nodes); };
+  t.mock.method(URL, 'createObjectURL', () => 'blob:x');
+  await $('export-btn').click();
+  const first = $('export-form').fire('submit');
+  await $('export-close').click();
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal($('export-submit').textContent, 'Download');
+  await $('export-btn').click();
+  const second = $('export-form').fire('submit'); // possible before the first has settled
+  pending[0].resolve({ success: true, blob: 'B', name: 'old.csv' });
+  await first;
+  assert.equal(links.length, 0);
+  assert.equal($('export-submit').textContent, 'Preparing…');
+  pending[1].resolve({ success: true, blob: 'B', name: 'new.csv' });
+  await second;
+  assert.deepEqual(links.map((l) => l.getAttribute('download')), ['new.csv']);
+});
