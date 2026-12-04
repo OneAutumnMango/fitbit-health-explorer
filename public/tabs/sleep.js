@@ -167,6 +167,8 @@
       .filter(([n]) => n > 0).map(([n, noun]) => count(n, noun));
     let why = null;
     if (workDays && (!workDays.length || workDays.length === 7)) why = 'Needs both work days and free days. Set them in Settings.';
+    // 28 days hold each weekday 4 times, so one work day never gives 5 nights.
+    else if (workDays && workDays.length * 4 < 5) why = 'Needs at least 2 work days a week. Set them in Settings.';
     else if (missing.length) why = `Needs ${missing.join(' and ')} ${spanText(28, ctx.date)}.`;
     else if (minutes == null) why = `No average: sleep times ${spanText(28, ctx.date)} are spread all round the clock.`;
     return timingCard('Social jetlag', 'socialJetlag', ctx, { why, items: [

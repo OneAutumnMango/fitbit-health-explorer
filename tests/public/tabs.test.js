@@ -843,3 +843,11 @@ test('sleep timing with enough nights but no average never asks for more', (t) =
   assert.match(cards[2].textContent, /No sleep need/);
   for (const card of cards) assert.doesNotMatch(card.textContent, /Needs|more|-\d/);
 });
+
+test('social jetlag with one work day a week asks for a second, not for more nights', (t) => {
+  const [card] = timingCards(t, { jetlag: noJetlag(24, 4), workDays: [1] }).cards;
+  assert.match(card.textContent, /Needs at least 2 work days a week\. Set them in Settings\./);
+  assert.doesNotMatch(card.textContent, /more work night/);
+  const two = timingCards(t, { jetlag: noJetlag(20, 4), workDays: [1, 2] }).cards[0];
+  assert.match(two.textContent, /Needs 1 more work night/);
+});

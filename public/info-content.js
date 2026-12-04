@@ -172,6 +172,7 @@
         '[23] is a review that gives the formula (a secondary source).',
         'Work days repeat weekly: shift rotas, holidays and one-off days off are not known to the app, and day sleep is not handled.',
         'The window and the minimum numbers of nights are app estimates.',
+        'It needs at least 2 work days a week: 28 days hold only 4 nights of a single one, and 5 are needed.',
       ],
       refs: [23],
     },

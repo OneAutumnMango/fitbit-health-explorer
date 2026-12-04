@@ -71,3 +71,7 @@ test('sleep timing entries carry the labels and references of the spec', () => {
   assert.match(note(24), /abstract only/i);
   assert.match(note(25), /abstract only/i);
 });
+
+test('social jetlag notes that one work day a week is too few', () => {
+  assert.match(content.stats.socialJetlag.limits.join(' '), /at least 2 work days a week/);
+});
