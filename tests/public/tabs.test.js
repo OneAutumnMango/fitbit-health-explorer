@@ -665,8 +665,9 @@ const BREATHING = 'Breathing rate by sleep stage';
 const OVERNIGHT_HRV = 'Overnight HRV';
 const GOOGLE_ZONES = 'Time in Google’s heart rate zones';
 
-function renderSleep(t, fields) {
+function renderSleep(t, fields, prepare) {
   const doc = install(t);
+  prepare?.(); // after install, which sets the globals and restores them
   load('tabs/sleep.js');
   UI.getTab('sleep').render(doc.body, {
     nights: [], averages: { nights: 0 }, regularity: { days: [] }, spo2Night: [], timeline: [],
@@ -726,4 +727,44 @@ test('training charts Google’s zone minutes and gives the latest bounds as tex
 
 test('training without Google zones says what it needs', (t) => {
   assert.match(cardOf(renderZones(t, [{}]), GOOGLE_ZONES).textContent, /No data yet.*one day/);
+});
+
+const allOf = (el) => el.children.flatMap((c) => [c, ...allOf(c)]);
+const classed = (el, name) => allOf(el).filter((c) => (c.getAttribute('class') || '').split(' ').includes(name));
+
+test('the breathing series differ by line or marker shape, not colour alone, in chart and legend', (t) => {
+  // Draw the charts at once, which the fake DOM otherwise never does.
+  const drawAtOnce = () => {
+    globalThis.requestAnimationFrame = (fn) => fn();
+    globalThis.ResizeObserver = class {
+      constructor(changed) { this.changed = changed; }
+      observe(el) { el.clientWidth = 600; this.changed(); }
+    };
+  };
+  const rates = (date) => ({ date, full: 14, deep: 13, light: 15, rem: 16 });
+  const card = renderSleep(t, { respSleep: [rates('2026-06-01'), rates('2026-06-02')] }, drawAtOnce);
+  const legend = card.querySelector('.legend');
+  const plot = card.querySelector('.chart');
+  // The look of a series' line and marker, with the colour class left out.
+  const look = (el, colour) => ({
+    line: classed(el, 'chart-line').filter((c) => classed({ children: [c] }, colour).length)
+      .map((c) => c.getAttribute('class').replace(colour, '').trim())[0],
+    marker: classed(el, 'chart-dot').filter((c) => classed({ children: [c] }, colour).length).map((c) => c.tagName)[0],
+  });
+  const colours = ['c-text', 'c-deep', 'c-light', 'c-rem'];
+  const drawn = colours.map((colour) => look(plot, colour));
+  assert.equal(new Set(drawn.slice(1).map((d) => d.line)).size, 3, 'line styles');
+  assert.equal(new Set(drawn.slice(1).map((d) => d.marker)).size, 3, 'marker shapes');
+  assert.deepEqual(colours.map((colour) => look(legend, colour)), drawn);
+});
+
+test('overnight HRV names its night, which may be before the header date', async (t) => {
+  const nights = [
+    { date: '2026-06-01', start: '2026-05-31T23:00:00Z' },
+    { date: '2026-06-03', start: null }, // only a nap
+  ];
+  for (const hrvNight of [[{ ts: '2026-06-01T03:00:00Z', rmssd: 41 }], []]) {
+    const { doc } = await renderRecovery(t, [], { nights, hrvNight });
+    assert.equal(subOf(cardOf(doc, OVERNIGHT_HRV)), `Night ending ${day('2026-06-01')}`);
+  }
 });

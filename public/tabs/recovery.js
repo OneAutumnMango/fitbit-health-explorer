@@ -28,11 +28,13 @@
     return card;
   }
 
-  function overnightHrv(samples) {
+  // `night` is the latest main sleep, which may be before the date shown.
+  function overnightHrv(samples, night) {
     const title = 'Overnight HRV';
+    const sub = night && `Night ending ${UI.fmtDate(night.date)}`;
     const known = samples.filter((s) => s.rmssd != null);
-    if (!known.length) return UI.emptyCard(title, 'Needs one night with HRV readings: none during the latest night.');
-    const card = UI.card(title);
+    if (!known.length) return UI.emptyCard(title, 'Needs one night with HRV readings: none during the latest night.', { sub });
+    const card = UI.card(title, { sub });
     card.append(UI.lineChart({
       title: 'HRV (RMSSD) during the latest night', unit: 'ms', time: true, maxGap: 15 * 60000,
       x: known.map((s) => Date.parse(s.ts)),
@@ -114,9 +116,10 @@
         UI.ok(api.getCachedInsights({ days, date })), UI.ok(api.getTrends({ days, date })),
         UI.ok(api.getSleep({ days, date })),
       ]);
-      return { insights, records: trends.metrics, hrvNight: sleep.hrvNight || [] };
+      return { insights, records: trends.metrics, hrvNight: sleep.hrvNight || [],
+        night: sleep.nights?.filter((n) => n.start).at(-1) };
     },
-    render(root, { insights: data, records, hrvNight }, ctx) {
+    render(root, { insights: data, records, hrvNight, night }, ctx) {
       if (!data?.dashboard) {
         root.append(ctx.date ? UI.noDataForDay(ctx.date) : UI.emptyState('No recovery data yet',
           'HRV status, resting heart rate, respiratory rate, SpO₂ and your Recovery score appear here after your tracker has synced.',
@@ -133,7 +136,7 @@
       root.append(h('div', { class: 'grid charts' }, [
         h('div', { class: 'wide grid gauges' }, [UI.hrvCard(scores.today?.detail?.hrvStatus, { openInfo: ctx.openInfo })]),
         hrvTrend(recovery.hrv.series, scores.series, ctx),
-        overnightHrv(hrvNight),
+        overnightHrv(hrvNight, night),
         breakdown(scores.today, ctx),
         scoreCard,
         metricChart('Resting heart rate', recovery.restingHeartRate.series, 'bpm', 'c-hr', 'No resting heart rate in this range.',

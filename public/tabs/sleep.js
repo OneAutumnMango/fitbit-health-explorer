@@ -207,9 +207,9 @@
 
   const BREATHS = [
     { key: 'full', name: 'Whole night', cls: 'c-text', dash: true },
-    { key: 'deep', name: 'Deep', cls: 'c-deep' },
-    { key: 'light', name: 'Light', cls: 'c-light' },
-    { key: 'rem', name: 'REM', cls: 'c-rem' },
+    { key: 'deep', name: 'Deep', cls: 'c-deep', marker: 'circle' },
+    { key: 'light', name: 'Light', cls: 'c-light', stroke: 'dotted', marker: 'square' },
+    { key: 'rem', name: 'REM', cls: 'c-rem', stroke: 'dash-dot', marker: 'triangle' },
   ];
 
   function breathingCard(rows) {

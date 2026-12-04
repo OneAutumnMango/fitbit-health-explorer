@@ -448,6 +448,16 @@
     ];
   }
 
+  // A point of a series: a circle unless it names another marker.
+  function point(marker, cx, cy, r, attrs) {
+    if (marker === 'square') return svg('rect', { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r, ...attrs });
+    if (marker === 'triangle') {
+      const s = r * 1.4;
+      return svg('polygon', { points: `${cx},${cy - s} ${cx + s},${cy + s * 0.75} ${cx - s},${cy + s * 0.75}`, ...attrs });
+    }
+    return svg('circle', { cx, cy, r, ...attrs });
+  }
+
   // items: [{name, cls, kind: 'line'|'dash'|'dot'|'box'|'band', pattern}]
   function legend(items) {
     return h('ul', { class: 'legend' }, items.map((item) => {
@@ -457,7 +467,11 @@
       else if (item.kind === 'reference') mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: 'chart-reference' }));
       else if (item.kind === 'zero') mark.append(svg('rect', { x: 3, y: 8, width: 12, height: 3, class: 'bar-zero' }));
       else if (item.kind === 'dot') mark.append(svg('circle', { cx: 9, cy: 6, r: 3, class: 'chart-dot ' + item.cls }));
-      else mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: `chart-line ${item.cls}${item.kind === 'dash' ? ' dashed' : ''}` }));
+      else {
+        const style = item.kind === 'dash' ? ' dashed' : item.stroke ? ` ${item.stroke}` : '';
+        mark.append(svg('line', { x1: 0, y1: 6, x2: 18, y2: 6, class: `chart-line ${item.cls}${style}` }));
+        if (item.marker) mark.append(point(item.marker, 9, 6, 3, { class: 'chart-dot ' + item.cls }));
+      }
       return h('li', {}, [mark, h('span', { text: item.name })]);
     }));
   }
@@ -505,7 +519,8 @@
   }
 
   // x: dates 'YYYY-MM-DD', or instants in ms with `time: true`.
-  // series: [{name, values, cls, dash, dots (dots only), pointsOnly}]
+  // series: [{name, values, cls, dash, dots (dots only), pointsOnly,
+  //   stroke: 'dotted'|'dash-dot', marker: 'circle'|'square'|'triangle'}]
   // band: {name, low: [], high: []}
   // reference: {name, value}, a horizontal line. maxGap (ms, time charts) breaks lines.
   // domain: [first, last] instants of a time axis. A series with `connect` is
@@ -565,13 +580,13 @@
           if (!s.pointsOnly && run.length > 1) {
             f.root.append(svg('path', {
               d: run.map((i, n) => `${n ? 'L' : 'M'}${px(i).toFixed(1)} ${f.y(s.values[i]).toFixed(1)}`).join(''),
-              class: `chart-line ${s.cls}${s.dash ? ' dashed' : ''}`,
+              class: `chart-line ${s.cls}${s.dash ? ' dashed' : s.stroke ? ` ${s.stroke}` : ''}`,
             }));
           }
           // Dots for point series, short ranges and values with no neighbour.
           if (s.pointsOnly || run.length === 1 || (!dense && !s.dash)) {
             for (const i of run) {
-              f.root.append(svg('circle', { cx: px(i), cy: f.y(s.values[i]), r: dense ? 1.8 : 3, class: 'chart-dot ' + s.cls,
+              f.root.append(point(s.marker, px(i), f.y(s.values[i]), dense ? 1.8 : 3, { class: 'chart-dot ' + s.cls,
                 'data-tip-title': format(x[i]), 'data-tip': `${s.name ? `${s.name}: ` : ''}${fmtNum(s.values[i])} ${unit}`,
               }));
             }
@@ -582,7 +597,8 @@
     };
 
     const items = series.length > 1 || band
-      ? series.map((s) => ({ name: s.name, cls: s.cls, kind: s.pointsOnly ? 'dot' : s.dash ? 'dash' : 'line' })) : [];
+      ? series.map((s) => ({ name: s.name, cls: s.cls, kind: s.pointsOnly ? 'dot' : s.dash ? 'dash' : 'line',
+        stroke: s.stroke, marker: s.marker })) : [];
     if (band) items.push({ name: band.name, kind: 'band' });
     if (Number.isFinite(reference?.value)) {
       if (!items.length) items.push({ name: series[0].name, cls: series[0].cls, kind: 'line' });
