@@ -34,4 +34,10 @@ The app also requests these, which are not part of the verified list above:
 `distance`, `total-calories`, `sedentary-period` and `active-minutes` (dailyRollUp);
 `daily-sleep-temperature-derivations`, `weight`, `height`, `electrocardiogram` and
 `irregular-rhythm-notification` (list); `daily-vo2-max` (list) and `body-fat`
-(dailyRollUp); and the paired devices, for the tracker's battery.
+(dailyRollUp); `respiratory-rate-sleep-summary`, `heart-rate-variability` and
+`daily-heart-rate-zones` (list) and `time-in-heart-rate-zone` (dailyRollUp, at most
+14 days a request); and the paired devices, for the tracker's battery.
+
+The field names of those last four types come from Google's v4 discovery schema
+(revision 20261203) and are untested on a real account. `scripts/probe.js` asks for
+them, so the real responses can be checked.

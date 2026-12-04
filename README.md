@@ -81,7 +81,8 @@ you back to does not load (for example, you are browsing from another machine), 
 address into the connect dialog.
 
 Then open **Settings** and enter your sex, waist measurement and activity answers. Fitness
-age and Load need them.
+age and Load need them. Check your work days too (Monday to Friday by default): social
+jetlag uses them.
 
 The first sync fetches 90 days of daily data. Older history follows in the background.
 
@@ -142,14 +143,15 @@ browse to in `ALLOWED_HOSTS` (for example `nas.local,192.168.1.5`).
 
 | Tab | Contents |
 |---|---|
-| **Home** | Today's scores, steps, time asleep and resting heart rate against your 7-day average, last night's sleep, latest workout, a trend chart, your profile, and a notice for a recent atrial fibrillation result or irregular rhythm notification |
-| **Sleep** | Latest night's timeline, time awake, awakenings, time to fall asleep and in bed after waking, stages over time, efficiency, regularity, overnight SpO₂, skin temperature, naps |
+| **Home** | Today's scores, steps, time asleep and resting heart rate against your 7-day average, last night's sleep, latest workout, a trend chart, your profile, a notice for a recent atrial fibrillation result or irregular rhythm notification, and the vitals watch's warning or alert |
+| **Sleep** | Latest night's timeline, time awake, awakenings, time to fall asleep and in bed after waking, stages over time, efficiency, regularity, overnight SpO₂, skin temperature, breathing rate by stage, social jetlag, bedtime and wake spread, sleep debt, naps |
 | **Heart rhythm** | ECG recordings with the device's result and waveform; irregular rhythm notifications. Not a diagnosis |
-| **Recovery** | HRV status, Recovery breakdown and history, resting heart rate, respiratory rate, SpO₂ and its nightly range, deep-sleep HRV, non-REM heart rate, HRV entropy |
-| **Training** | Daily load and its averages, heart rate zones, workouts with steps and pace, fitness age and VO₂peak estimate, and Google's VO₂ max |
+| **Recovery** | Vitals watch, HRV status, overnight HRV, Recovery breakdown and history, resting heart rate, respiratory rate, SpO₂ and its nightly range, deep-sleep HRV, non-REM heart rate, HRV entropy |
+| **Training** | Daily load and its averages, heart rate zones including Google's, workouts with steps and pace, fitness age and VO₂peak estimate, and Google's VO₂ max |
 | **Activity** | Steps, steps by hour, distance, calories, active and sedentary time, active minutes by intensity, active zone minutes |
 | **Day** | One day's heart rate, steps per hour and wear time |
 | **Body** | Weight, BMI and body fat |
+| **Trends** | Weekly and monthly averages and averages by day of the week; the time range does not apply |
 | **Info** | How each score is calculated, its limits and references |
 
 A card says so when your device or account has no data for it. The header has the time

@@ -7,7 +7,7 @@
 - The first sync fetches 90 days of daily data. Later ones fetch the last 3 days, or
   everything since the last complete sync if that is longer ago, up to 90 days. Days
   older than that, after a longer time offline, are fetched by the history fetch.
-- Heart rate, steps and SpO₂ samples start from yesterday (two days back in the daily
+- Heart rate, steps, SpO₂ and HRV samples start from yesterday (two days back in the daily
   re-fetch); older samples come from the history fetch.
 - If part of a sync fails, the rest is saved and the same period is fetched again.
 - After a sync, older history is fetched in small steps, newest first, down to
@@ -17,7 +17,8 @@
   later day, 30 days at a time over the whole refused range, and the header names it
   until then.
 - After an update that stores new fields (HRV, SpO₂ and sleep detail, Google's VO₂
-  max, body fat), history already fetched is fetched once more, 30 days at a time,
+  max, body fat, breathing rate by sleep stage, Google's heart rate zones and the
+  time in them), history already fetched is fetched once more, 30 days at a time,
   after the normal history fetch. The header does not report it as refused by Google.
 - Connecting a different Google account starts the history fetch over. Data already
   stored from the other account is not removed.
@@ -50,9 +51,56 @@ Each is labelled *published measure*, *adapted from research* or *app estimate*;
 - **Wear time** (app estimate) — a gap of more than 5 minutes without a heart rate
   sample counts as not worn.
 
-Enter sex, waist, activity answers, max heart rate and sleep need in **Settings**.
-Saving recalculates your history. The **ⓘ** buttons give a short summary with the
+Enter sex, waist, activity answers, max heart rate, sleep need and work days in
+**Settings**. Saving recalculates your history. The **ⓘ** buttons give a short summary with the
 latest inputs and a link to the full entry on the Info tab.
+
+### Sleep timing
+
+Computed over the days ending on the date shown. Bedtime, wake time and mid-sleep
+come from main sleeps, not naps, and are averaged around the clock, so 23:30 and
+00:30 average to midnight.
+
+- **Social jetlag** (adapted from research) — the gap between mean mid-sleep on free
+  and work nights over 28 days, with at least 3 free and 5 work nights. A night is a
+  work night if the date it ends on is a work day. It needs at least one free day and
+  at least 2 work days a week.
+- **Bedtime and wake spread** (adapted from research) — the standard deviation of
+  sleep onset and of wake time over 28 days, with at least 7 nights.
+- **Sleep debt** (app estimate) — each day's shortfall against your sleep need, added
+  up over 14 days, naps counting as sleep. A longer sleep does not repay it. It needs
+  10 days with data; missing days are not counted.
+
+### Vitals watch
+
+Adapted from research. Your usual is the median daily resting heart rate of the 90
+days before the two days tested, from at least 7.
+
+- **Alert:** both of two consecutive days are 4 bpm or more above it.
+- **Warning:** both are 3 bpm or more above it.
+- Otherwise the Recovery card says "No warning". A missing day or too short a history
+  gives no result.
+
+The two days end on the date shown, or on the day before if it has no resting heart
+rate. In the latest view a result older than yesterday is dropped. The later day's
+respiratory rate and HRV are shown as standard deviations from the mean of the 30
+days before (at least 14); they never change the result. It is not a diagnosis:
+stress, alcohol, travel and hard exercise can cause a warning or alert.
+
+### Trends
+
+App estimates, ending on the date shown; the header's time range does not apply.
+
+- **Weekly and monthly averages** of steps, time asleep, resting HR, HRV, active zone
+  minutes, load and weight: the last 26 weeks (Monday to Sunday) and 12 months, and
+  this month against last. A week needs 3 days with the measure and a month 5.
+- **By day of the week**, over 12 weeks: time asleep, bedtime, wake time, sleep
+  efficiency, sleep score, Recovery, resting HR, HRV, load, steps and active zone
+  minutes, with work days marked. Nights count on the day they end. A weekday needs
+  4 values. Bedtime and wake time are in the table only, not in the measure list.
+
+Time asleep, efficiency, bedtime and wake time use main sleeps. Today's unfinished
+steps, active zone minutes and load are left out.
 
 ## Comparison
 
@@ -60,20 +108,17 @@ Home sets steps, time asleep and resting heart rate of one day, the newest with 
 up to the day shown, against the mean of the 7 calendar days before it. A mean needs at
 least 3 of those days with a value. Today's steps are marked "so far".
 
-At most one headline is shown, the first of these that applies:
-
-1. Time asleep is 60 minutes or more under your sleep need setting.
-2. Resting heart rate is 4 bpm or more above the average, which here needs at least 4
-   of the 7 days.
+A headline is shown when time asleep is 60 minutes or more under your sleep need
+setting. Home also shows the vitals watch notice, for a warning or alert.
 
 ## Export
 
 **Export** downloads stored data as CSV or JSON, optionally between two dates:
 daily metrics, scores, sleep sessions, workouts, heart rate by minute, steps by
-minute, SpO₂ readings, weight and height, ECG recordings (with waveforms) and
+minute, SpO₂ readings, HRV samples, weight and height, ECG recordings (with waveforms) and
 irregular rhythm notifications. The same files come from
 `/api/export?dataset=&format=csv|json&from=&to=`, with `dataset` one of `daily`,
-`scores`, `sleep`, `workouts`, `heart-rate`, `steps`, `spo2`, `body`, `ecg`, `irn`.
+`scores`, `sleep`, `workouts`, `heart-rate`, `steps`, `spo2`, `hrv-samples`, `body`, `ecg`, `irn`.
 In CSV, text that starts like a spreadsheet formula gets a leading `'`. ECG CSV has
 one row per waveform sample (`sample`, `value`), with the recording's details
 repeated; a 30-second recording is about 7,500 rows, so use the dates to stay within
