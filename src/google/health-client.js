@@ -185,7 +185,7 @@ async function getTimeZone({ accessToken, request: send = retryingRequest }) {
 async function getAccountId({ accessToken, request: send = retryingRequest }) {
   try {
     const identity = await send(accessToken, 'GET', '/v4/users/me/identity');
-    return identity.healthUserId || identity.name || null;
+    return identity.healthUserId || null;
   } catch (e) {
     log(`account identity unavailable: ${e.message}`);
     return null;

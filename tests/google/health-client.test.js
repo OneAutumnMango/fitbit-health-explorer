@@ -122,5 +122,7 @@ test('the account id is the health user id, or null when Google does not tell', 
   const { getAccountId } = require('../../src/google/health-client');
   const ok = async () => ({ name: 'users/1/identity', healthUserId: '42' });
   assert.equal(await getAccountId({ accessToken: 't', request: ok }), '42');
+  // The resource name is the same for every account.
+  assert.equal(await getAccountId({ accessToken: 't', request: async () => ({ name: 'users/me/identity' }) }), null);
   assert.equal(await getAccountId({ accessToken: 't', request: async () => { throw new Error('403'); } }), null);
 });
