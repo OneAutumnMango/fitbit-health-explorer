@@ -1,4 +1,6 @@
 // config.js — environment parsing. An empty string counts as unset.
+const path = require('path');
+
 // The files the server serves: request path -> [file in public/, content type].
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html']],
@@ -73,6 +75,16 @@ function parseBackup(env) {
   };
 }
 
+// A message if backups go outside the data folder, which in a container is
+// likely not a volume.
+function backupDirWarning({ dataDir, backup: { dir } }) {
+  if (!dir) return null;
+  const within = path.relative(path.resolve(dataDir), path.resolve(dir));
+  if (within !== '..' && !within.startsWith(`..${path.sep}`)) return null;
+  return `BACKUP_DIR ${path.resolve(dir)} is outside the data folder: in a container it needs its own volume, `
+    + 'or backups are lost when the container is replaced';
+}
+
 // The OAuth client, if both variables are set; otherwise credentials.json is used.
 function parseGoogleClient(env) {
   const client_id = env.GOOGLE_CLIENT_ID?.trim();
@@ -97,4 +109,4 @@ function loadConfig(env = process.env) {
   };
 }
 
-module.exports = { loadConfig, hostName, STATIC_FILES };
+module.exports = { loadConfig, backupDirWarning, hostName, STATIC_FILES };

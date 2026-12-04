@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { loadConfig } = require('../../src/server/config');
+const { loadConfig, backupDirWarning } = require('../../src/server/config');
 
 test('defaults', () => {
   const c = loadConfig({});
@@ -63,5 +63,12 @@ test('invalid backup settings fail startup', () => {
     BACKUP_KEEP: ['0', '-1', '1.5', 'x'], BACKUP_KEEP_WEEKLY: ['-1', '1.5', 'x'],
   })) {
     for (const value of values) assert.throws(() => loadConfig({ [name]: value }), new RegExp(name), `${name}=${value}`);
+  }
+});
+test('a backup folder outside the data folder is pointed out', () => {
+  const warn = (env) => backupDirWarning(loadConfig(env));
+  for (const env of [{}, { BACKUP_DIR: './data/b' }, { DATA_DIR: '/data', BACKUP_DIR: '/data/..b' }]) assert.equal(warn(env), null);
+  for (const env of [{ DATA_DIR: '/data', BACKUP_DIR: '/backups' }, { DATA_DIR: '/data', BACKUP_DIR: '/data/../x' }]) {
+    assert.match(warn(env), /outside the data folder/);
   }
 });

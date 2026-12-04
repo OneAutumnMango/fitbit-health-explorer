@@ -381,4 +381,4 @@ function getStore(opts) {
   return _instance;
 }
 
-module.exports = { DataStore, getStore, DEFAULT_SETTINGS };
+module.exports = { DataStore, getStore, DEFAULT_SETTINGS, TABLES };

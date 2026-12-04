@@ -173,6 +173,7 @@
   function bannerMessages() {
     const messages = [];
     if (status.backupError) messages.push('Backup failed: ' + status.backupError);
+    if (status.backupWarning) messages.push('Backup warning: ' + status.backupWarning);
     if (!status.hasCredentials) messages.push('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then restart');
     if (status.needsReconnect) messages.push('Google connection expired. Reconnect.');
     if (status.connected && !status.needsReconnect) {
@@ -400,13 +401,14 @@
       return;
     }
     const latest = res.backups.length > 0;
-    const size = latest ? res.backups[0].size : 0;
+    const size = latest ? (res.backups.find((b) => b.createdAt === res.newest) || res.backups[0]).size : 0;
     const text = latest
       ? `Last backup ${new Date(res.newest).toLocaleString()} (${size < 1e5 ? `${Math.ceil(size / 1000)} kB` : `${(size / 1e6).toFixed(1)} MB`}).`
       : 'No backup yet.';
     $('backup-state').textContent = res.enabled ? text : `${text} Nightly backups are off.`;
     busy('backup-download', !latest);
     if (res.error) $('backup-message').textContent = `Backup failed: ${res.error}`;
+    else if (res.warning) $('backup-message').textContent = `Backup warning: ${res.warning}`;
   }
 
   $('backup-now').addEventListener('click', async () => {

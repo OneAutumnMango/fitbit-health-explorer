@@ -182,3 +182,18 @@ test('a failing backup is shown on the page, connected or not', async (t) => {
     assert.match($('banners').textContent, /Backup failed: disk full/);
   }
 });
+
+test('a backup warning is shown on the page and in the dialog, beside the newest size', async (t) => {
+  const { $ } = await shell(t, {
+    status: async () => ({ hasCredentials: true, connected: true, lastSyncAt: 1, backupWarning: 'much smaller' }),
+    getBackups: async () => ({
+      ...BACKUPS, newest: '2026-06-01T00:00:00.000Z', warning: 'much smaller',
+      backups: [{ createdAt: '2027-01-01T00:00:00.000Z', size: 9000000 }, { createdAt: '2026-06-01T00:00:00.000Z', size: 2500000 }],
+    }),
+  });
+  assert.match($('banners').textContent, /Backup warning: much smaller/);
+  await $('export-btn').click();
+  await settle();
+  assert.match($('backup-state').textContent, /2\.5 MB/);
+  assert.match($('backup-message').textContent, /Backup warning: much smaller/);
+});

@@ -77,7 +77,7 @@ test('status, insights and trends', async (t) => {
     hasCredentials: true, connected: true, needsReconnect: false,
     running: false, lastSyncAt: null, lastError: null, failed: [],
     backfill: { done: false, oldest: null, target: '2024-01-01', running: false, error: null },
-    tracker: null, backupError: null,
+    tracker: null, backupError: null, backupWarning: null,
   });
   assert.deepEqual((await req('/api/insights')).json(), { success: true, data: null });
   store.upsertDailyMetric('2026-06-22', { hrv: 50 });
@@ -254,7 +254,7 @@ test('only local and configured Host headers are served', async (t) => {
 
 test('backups: make, list, download and one a minute', async (t) => {
   const { req, post, store } = await start(t);
-  assert.deepEqual((await req('/api/backup')).json(), { success: true, enabled: true, newest: null, error: null, backups: [] });
+  assert.deepEqual((await req('/api/backup')).json(), { success: true, enabled: true, newest: null, error: null, warning: null, backups: [] });
   assert.equal((await req('/api/backup/download')).status, 404);
   assert.deepEqual((await post('/api/backup', '{}')).json(), { success: false, message: 'There is no data to back up yet' });
   store.upsertDailyMetric('2026-06-22', { hrv: 50 });
@@ -296,4 +296,22 @@ test('backups: a failure shows in the status and the list', async (t) => {
   const list = (await req('/api/backup')).json();
   assert.equal(list.enabled, false);
   assert.match(list.error, /ENOTDIR/);
+});
+test('backups: a clock set back does not lock out manual backups', async (t) => {
+  const { post, store } = await start(t);
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  let now = Date.parse('2026-06-24T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  assert.equal((await post('/api/backup', '{}')).json().success, true);
+  now -= 86400000;
+  assert.equal((await post('/api/backup', '{}')).status, 200);
+});
+test('backups: a shrunken one is warned about', async (t) => {
+  const { req, store } = await start(t);
+  const dir = path.join(store.dir, 'backups');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'health-20260101T000000Z.db.gz'), 'x'.repeat(1000));
+  fs.writeFileSync(path.join(dir, 'health-20260102T000000Z.db.gz'), 'x');
+  assert.match((await req('/api/status')).json().backupWarning, /much smaller/);
+  assert.match((await req('/api/backup')).json().warning, /much smaller/);
 });

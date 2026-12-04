@@ -152,3 +152,86 @@ test('removes its own old temp folders and nothing else', async (t) => {
   await backups.create();
   assert.deepEqual(fs.readdirSync(dir).filter((n) => n.startsWith('.')).sort(), ['.other', '.snap-new456']);
 });
+test('a failed folder sync neither fails the backup nor skips pruning', async (t) => {
+  const { store, backups, dir } = setup(t, { keep: 1, keepWeekly: 0 });
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  touch(dir, 'health-20260601T000000Z.db.gz');
+  const open = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (file, ...rest) => {
+    if (file === dir) throw new Error('EINVAL: fsync');
+    return open(file, ...rest);
+  });
+  const logged = t.mock.method(console, 'error', () => {});
+  const made = await backups.create();
+  assert.deepEqual(names(dir), [made.file]);
+  assert.equal(backups.error(), null);
+  assert.match(logged.mock.calls[0].arguments[0], /EINVAL/);
+});
+test('a much smaller backup deletes nothing and warns for as long as it is so', async (t) => {
+  const { store, backups, dir, clock } = setup(t, { keep: 1, keepWeekly: 0 });
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  const big = 'health-20260620T030000Z.db.gz';
+  touch(dir, big, 'x'.repeat(1e6));
+  touch(dir, 'health-20260621T030000Z.db.gz', 'x'.repeat(1e6));
+  t.mock.method(console, 'warn', () => {});
+  const first = await backups.create();
+  assert.equal(names(dir).length, 3);
+  assert.match(backups.warning(), /much smaller.*no old backups are deleted/i);
+  clock.now += 86400000;
+  await backups.create(); // the small one before it does not make this normal
+  assert.equal(names(dir).length, 4);
+  assert.ok(names(dir).includes(first.file));
+  for (const name of names(dir).filter((n) => /^health-2026062[01]/.test(n))) fs.rmSync(path.join(dir, name));
+  assert.equal(backups.warning(), null);
+  clock.now += 86400000;
+  await backups.create();
+  assert.equal(names(dir).length, 1);
+});
+test('waits out a write in progress', async (t) => {
+  const { store, backups, dir } = setup(t);
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  store.db.exec('BEGIN EXCLUSIVE');
+  store.upsertDailyMetric('2026-06-23', { hrv: 60 });
+  setTimeout(() => store.db.exec('COMMIT'), 300);
+  const db = open(path.join(dir, (await backups.create()).file));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM daily').get().n, 2);
+  db.close();
+});
+test('a copy without an expected table is refused', async (t) => {
+  const { store, backups, dir } = setup(t);
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  store.db.exec('DROP TABLE irn');
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(store, 'hasData', () => true);
+  await assert.rejects(backups.create(), /irn/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+test('startup removes temp folders; one that cannot be removed blocks nothing', async (t) => {
+  const { store, backups, dir } = setup(t);
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  const stuck = path.join(dir, '.snap-stuck1', 'locked');
+  fs.mkdirSync(stuck, { recursive: true });
+  fs.writeFileSync(path.join(stuck, 'f'), 'x');
+  fs.chmodSync(stuck, 0o500);
+  t.after(() => fs.chmodSync(stuck, 0o700));
+  fs.mkdirSync(path.join(dir, '.snap-fresh1'));
+  fs.mkdirSync(path.join(dir, '.other'));
+  const logged = t.mock.method(console, 'error', () => {});
+  backups.cleanup();
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.other', '.snap-stuck1']);
+  assert.match(logged.mock.calls[0].arguments[0], /\.snap-stuck1/);
+  const old = new Date(0);
+  fs.utimesSync(path.join(dir, '.snap-stuck1'), old, old);
+  await backups.create();
+  assert.equal(names(dir).length, 1);
+});
+test('the newest is the one just made, even after the clock stepped back', async (t) => {
+  const { store, backups, clock } = setup(t);
+  store.upsertDailyMetric('2026-06-22', { hrv: 50 });
+  await backups.create();
+  clock.now -= 3600000;
+  const second = await backups.create();
+  assert.equal(backups.newest().file, second.file);
+  clock.now -= 3600000; // now dated in the future itself
+  assert.equal(backups.newest().file, second.file);
+});

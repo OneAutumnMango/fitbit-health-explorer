@@ -5,13 +5,19 @@ const path = require('path');
 const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
 const { Worker } = require('worker_threads');
-const { backup, DatabaseSync } = require('node:sqlite');
+const { backup } = require('node:sqlite');
+const { TABLES } = require('../store/db');
 
 const NAME = /^health-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(?:_(\d{3}))?\.db\.gz$/;
 const TEMP = /^\.snap-[A-Za-z0-9]{6}$/;
 const STALE_MS = 3600000;
 const FUTURE_SLACK_MS = 300000;
 const PAGES_PER_STEP = 200;
+// backup() fails at once while a write is in progress: no error code (0), or
+// busy or locked.
+const BUSY_CODES = [0, 5, 6];
+const COPY_ATTEMPTS = 8; // waits of 0.1 s doubling: about 13 s in all
+const SHRUNK = 0.5; // of the largest earlier backup
 
 const stampText = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '');
 
@@ -67,14 +73,31 @@ function verify(file) {
     const worker = new Worker(`
       const { DatabaseSync } = require('node:sqlite');
       const { parentPort, workerData } = require('worker_threads');
-      const db = new DatabaseSync(workerData, { readOnly: true });
-      parentPort.postMessage(db.prepare('PRAGMA integrity_check(1)').get().integrity_check);
-      db.close();`, { eval: true, workerData: file });
-    let result;
-    worker.on('message', (value) => { result = value; });
+      const db = new DatabaseSync(workerData.file, { readOnly: true });
+      const check = db.prepare('PRAGMA integrity_check(1)').get().integrity_check;
+      const found = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+      const missing = workerData.tables.filter((table) => !found.includes(table));
+      db.close();
+      parentPort.postMessage(check !== 'ok' ? 'Integrity check failed: ' + check
+        : missing.length ? 'The copy lacks tables: ' + missing.join(', ') : '');`,
+    { eval: true, workerData: { file, tables: TABLES } });
+    let problem = 'The check of the copy did not finish';
+    worker.on('message', (value) => { problem = value; });
     worker.on('error', reject);
-    worker.on('exit', () => (result === 'ok' ? resolve() : reject(new Error(`Integrity check failed: ${result}`))));
+    worker.on('exit', () => (problem ? reject(new Error(problem)) : resolve()));
   });
+}
+
+async function copyDatabase(source, file) {
+  for (let attempt = 1; ; attempt++) {
+    fs.writeFileSync(file, '', { mode: 0o600 });
+    try { return await backup(source, file, { rate: PAGES_PER_STEP }); }
+    catch (e) {
+      if (!BUSY_CODES.includes(e.errcode)) throw e;
+      if (attempt === COPY_ATTEMPTS) throw new Error('The database stayed busy', { cause: e });
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** (attempt - 1)));
+    }
+  }
 }
 
 async function sync(file) {
@@ -82,14 +105,29 @@ async function sync(file) {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
-function removeStale(dir, now) {
-  for (const name of fs.readdirSync(dir)) {
-    if (!TEMP.test(name)) continue;
+// Never throws: what cannot be removed is left, and said.
+function remove(full) {
+  try { fs.rmSync(full, { recursive: true, force: true }); }
+  catch (e) { console.error(`[backup] could not remove ${full}: ${e.message}`); }
+}
+
+// Temp folders left by a run that was cut off, older than `age`.
+function removeTemp(dir, now, age) {
+  let names;
+  try { names = fs.readdirSync(dir); }
+  catch (e) {
+    if (e.code !== 'ENOENT') console.error(`[backup] could not look for old temp folders: ${e.message}`);
+    return;
+  }
+  for (const name of names.filter((n) => TEMP.test(n))) {
     const full = path.join(dir, name);
     const stat = fs.lstatSync(full, { throwIfNoEntry: false });
-    if (stat?.isDirectory() && now - stat.mtimeMs > STALE_MS) fs.rmSync(full, { recursive: true, force: true });
+    if (stat?.isDirectory() && now - stat.mtimeMs >= age) remove(full);
   }
 }
+
+// Whether a backup is far smaller than one of `others`, as after lost data.
+const shrunk = (item, others) => others.some((other) => item.size < other.size * SHRUNK);
 
 // Give the finished file its name, never replacing one. The counter goes above
 // every one used for this second, so that name order is creation order.
@@ -120,29 +158,33 @@ function publish(temp, dir, now) {
 function createBackups({ store, dir = path.join(store.dir, 'backups'), keep, keepWeekly, now = Date.now }) {
   let current = null; // the backup being made
   let lastError = null;
+  let lastMade = null; // by this process
 
   async function snapshot() {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    removeStale(dir, now());
+    removeTemp(dir, now(), STALE_MS);
     const stage = fs.mkdtempSync(path.join(dir, '.snap-'));
     let file;
     const time = now();
     try {
       const copy = path.join(stage, 'health.db');
       const packed = `${copy}.gz`;
-      fs.closeSync(fs.openSync(copy, 'wx', 0o600));
       // From the store's own connection: its writes during the copy are carried
       // over, where another connection's would restart it or find it locked.
-      await backup(store.db, copy, { rate: PAGES_PER_STEP });
+      await copyDatabase(store.db, copy);
       await verify(copy);
       await pipeline(fs.createReadStream(copy), zlib.createGzip(), fs.createWriteStream(packed, { flags: 'wx', mode: 0o600 }));
       await sync(packed);
       file = publish(packed, dir, time);
     } finally {
-      fs.rmSync(stage, { recursive: true, force: true });
+      remove(stage);
     }
-    await sync(dir);
-    prune(file);
+    lastMade = file;
+    // The backup is made by now: what follows may fail without undoing that.
+    try { await sync(dir); }
+    catch (e) { console.error(`[backup] could not sync the backup folder: ${e.message}`); }
+    try { prune(file); }
+    catch (e) { console.error(`[backup] could not delete old backups: ${e.message}`); }
     return { file, size: fs.statSync(path.join(dir, file)).size };
   }
 
@@ -150,6 +192,10 @@ function createBackups({ store, dir = path.join(store.dir, 'backups'), keep, kee
   // never deleted, even if the clock is behind.
   function prune(made) {
     const items = listBackups(dir).filter((b) => b.file === made || b.time <= now() + FUTURE_SLACK_MS);
+    if (shrunk(items.find((b) => b.file === made), items)) {
+      console.warn(`[backup] ${made} is much smaller than an earlier backup: nothing deleted`);
+      return;
+    }
     const kept = chooseKeep(items, keep, keepWeekly);
     for (const old of items) {
       if (kept.has(old) || old.file === made) continue;
@@ -163,15 +209,29 @@ function createBackups({ store, dir = path.join(store.dir, 'backups'), keep, kee
     console.error(`[backup] failed: ${e.message}`);
   };
 
+  // The one just made, whatever the clock has done since; else the newest not
+  // dated in the future, or of all if every one is.
+  function newest() {
+    const all = listBackups(dir);
+    return all.find((b) => b.file === lastMade)
+      || all.filter((b) => b.time <= now() + FUTURE_SLACK_MS).at(-1) || all.at(-1) || null;
+  }
+
+  // Worked out from the folder, so that it outlasts a restart.
+  function warning() {
+    const latest = newest();
+    if (!latest || !shrunk(latest, listBackups(dir).filter((b) => b.time <= latest.time))) return null;
+    return `The latest backup ${latest.file} is much smaller than an earlier one, so no old backups are deleted. `
+      + 'Check that no data is missing, then remove the larger old files.';
+  }
+
   return {
     dir,
     hasData: () => store.hasData(),
     list: () => listBackups(dir),
-    // Newest not dated in the future; if all are, the newest of them.
-    newest() {
-      const all = listBackups(dir);
-      return all.filter((b) => b.time <= now() + FUTURE_SLACK_MS).at(-1) || all.at(-1) || null;
-    },
+    newest,
+    warning,
+    cleanup: () => removeTemp(dir, now(), -Infinity),
     // Joins the backup in progress if there is one.
     create() {
       if (current) return current;

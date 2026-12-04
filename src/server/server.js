@@ -7,7 +7,7 @@ const path = require('path');
 const http = require('http');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
-const { loadConfig, hostName, STATIC_FILES } = require('./config');
+const { loadConfig, backupDirWarning, hostName, STATIC_FILES } = require('./config');
 const { createScheduler } = require('./scheduler');
 const { createBackups, FUTURE_SLACK_MS } = require('./backup');
 const { createBackupSchedule } = require('./backup-schedule');
@@ -159,6 +159,12 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
     }
   }
 
+  // An unreadable folder is reported as an error elsewhere.
+  function backupWarning() {
+    try { return backups.warning(); }
+    catch { return null; }
+  }
+
   let askedAt = -Infinity; // the last backup asked for
 
   async function makeBackup() {
@@ -167,8 +173,9 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
     // Backups on disk count too, so that a restart does not reset the minute.
     let listed = [];
     try { listed = backups.list(); } catch { /* the backup itself will say why */ }
-    const last = Math.max(askedAt, ...listed.map((b) => b.time).filter((time) => time <= now + FUTURE_SLACK_MS));
-    const wait = Math.min(MIN_BACKUP_INTERVAL_MS, last + MIN_BACKUP_INTERVAL_MS - now);
+    // After a clock set back, a time far ahead says nothing.
+    const last = Math.max(askedAt > now ? -Infinity : askedAt, ...listed.map((b) => b.time).filter((time) => time <= now + FUTURE_SLACK_MS));
+    const wait = last - now > MIN_BACKUP_INTERVAL_MS ? 0 : Math.min(MIN_BACKUP_INTERVAL_MS, last + MIN_BACKUP_INTERVAL_MS - now);
     if (wait > 0) {
       const seconds = Math.ceil(wait / 1000);
       throw httpError(429, `A backup was just made or tried; try again in ${seconds} s`, { 'Retry-After': String(seconds) });
@@ -183,12 +190,14 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
     let list = [];
     let newest = null;
     let error = backups.error();
+    let warning = null;
     try {
       list = backups.list();
       newest = backups.newest();
+      warning = backups.warning();
     } catch (e) { error = e.message; }
     return {
-      success: true, enabled: config.backup.enabled, newest: newest && iso(newest.time), error,
+      success: true, enabled: config.backup.enabled, newest: newest && iso(newest.time), error, warning,
       backups: list.map(({ file, size, time }) => ({ file, size, createdAt: iso(time) })).reverse(),
     };
   }
@@ -247,7 +256,7 @@ function createServer({ config, store, auth, scheduler, publicDir, backups = bac
       return {
         ...auth.status(), running, lastSyncAt: store.getSyncState().lastSyncAt, lastError, failed: lastFailed,
         backfill: backfillStatus(state), tracker: store.getSetting('tracker') ?? null,
-        backupError: backups.error(),
+        backupError: backups.error(), backupWarning: backupWarning(),
       };
     },
     '/api/insights': (query) => ({ success: true, data: getCachedInsights(store, { days: parseDays(query.get('days')) }) }),
@@ -359,6 +368,9 @@ function main() {
   });
 
   const backups = backupsFor(config, store);
+  backups.cleanup(); // nothing else is writing there yet
+  const outside = backupDirWarning(config);
+  if (outside) console.warn(`[backup] ${outside}`);
   const nightly = config.backup.enabled ? createBackupSchedule({
     backups, time: config.backup.time,
     timeZone: () => config.timeZone || store.getSetting('timeZone') || 'UTC',
