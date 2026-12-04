@@ -512,7 +512,7 @@
     document.documentElement.dataset.theme = theme;
     themeToggle.textContent = theme === 'light' ? '☀️' : '🌙';
     const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
-    themeToggle.title = label;
+    themeToggle.setAttribute('data-tip', label);
     themeToggle.setAttribute('aria-label', label);
     try { localStorage.setItem('theme', theme); } catch { /* ignore */ }
   }

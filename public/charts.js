@@ -533,7 +533,8 @@
       if (Number.isFinite(reference?.value)) {
         f.root.append(svg('line', {
           x1: f.left, x2: f.left + f.plotW, y1: f.y(reference.value), y2: f.y(reference.value), class: 'chart-reference',
-        }, [svg('title', { text: `${reference.name}: ${fmtNum(reference.value)} ${unit}` })]));
+          'data-tip': `${reference.name}: ${fmtNum(reference.value)} ${unit}`,
+        }));
       }
       for (const s of series) {
         const known = s.values.map((v, i) => (Number.isFinite(v) ? i : null)).filter((i) => i != null);
@@ -549,9 +550,9 @@
           // Dots for point series, short ranges and values with no neighbour.
           if (s.pointsOnly || run.length === 1 || (!dense && !s.dash)) {
             for (const i of run) {
-              f.root.append(svg('circle', { cx: px(i), cy: f.y(s.values[i]), r: dense ? 1.8 : 3, class: 'chart-dot ' + s.cls }, [
-                svg('title', { text: `${format(x[i])}: ${fmtNum(s.values[i])} ${unit}` }),
-              ]));
+              f.root.append(svg('circle', { cx: px(i), cy: f.y(s.values[i]), r: dense ? 1.8 : 3, class: 'chart-dot ' + s.cls,
+                'data-tip-title': format(x[i]), 'data-tip': `${s.name ? `${s.name}: ` : ''}${fmtNum(s.values[i])} ${unit}`,
+              }));
             }
           }
         }
@@ -611,9 +612,10 @@
         if (!hasValue(bins.values, i)) return;
         const left = f.left + i * slot + (slot - barW) / 2;
         let base = 0;
-        const group = svg('g', {}, [svg('title', {
-          text: `${bins.size > 1 ? `${bins.size} days from ` : ''}${axis.label(date)}: ${series.map((s, n) => `${s.name} ${valueFormat(bins.values[n][i])}`).join(', ')}`,
-        })]);
+        const group = svg('g', {
+          'data-tip-title': `${bins.size > 1 ? `${bins.size} days from ` : ''}${axis.label(date)}`,
+          'data-tip': series.map((s, n) => `${s.name}: ${valueFormat(bins.values[n][i])}`).join('\n'),
+        });
         series.forEach((s, n) => {
           const v = bins.values[n][i];
           if (!(v > 0)) return;
@@ -651,7 +653,7 @@
       'aria-label': `${label}: ${values.length} values in ${days.length} days, from ${fmtNum(min)} to ${fmtNum(max)}`,
     }, days.map((p) => {
       const known = Number.isFinite(p.value);
-      const bar = h('div', { class: known ? 'bar' : 'bar gap', title: `${fmtDate(p.date)}: ${known ? fmtNum(p.value) : 'no data'}` });
+      const bar = h('div', { class: known ? 'bar' : 'bar gap', 'data-tip': `${fmtDate(p.date)}: ${known ? fmtNum(p.value) : 'no data'}` });
       bar.style.height = known ? `${12 + ((p.value - min) / range) * 88}%` : '0';
       return bar;
     }));
@@ -673,7 +675,16 @@
   const needsSettings = (keys) => keys.some((k) => MISSING[k]?.[1]);
 
   function infoButton(label, key, openInfo) {
-    const button = h('button', { type: 'button', class: 'info-btn', title: `About ${label}`, 'aria-label': `About ${label}`, text: 'ⓘ' });
+    const info = window.INFO_CONTENT?.stats?.[key];
+    // An "i" without its own ring: the button is the ring.
+    const button = h('button', {
+      type: 'button', class: 'info-btn', 'aria-label': `About ${label}`,
+      'data-tip-title': info?.title || label, 'data-tip': info?.what || `About ${label}`,
+      'data-tip-foot': [info?.label, 'click for details'].filter(Boolean).join(' · '),
+    }, [svg('svg', { viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': 'true' }, [
+      svg('circle', { cx: 8, cy: 3, r: 1.9, class: 'info-dot' }),
+      svg('path', { d: 'M8 7.5V14', class: 'info-stem' }),
+    ])]);
     button.addEventListener('click', () => openInfo(key));
     return button;
   }

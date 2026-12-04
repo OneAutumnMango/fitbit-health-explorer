@@ -5,7 +5,8 @@ const path = require('path');
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html']],
   ['/styles.css', ['styles.css', 'text/css']],
-  ...['renderer', 'api', 'info-content', 'charts',
+  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
+  ...['renderer', 'api', 'info-content', 'charts', 'tooltip',
     ...['home', 'sleep', 'rhythm', 'recovery', 'training', 'activity', 'day', 'body', 'info'].map((tab) => `tabs/${tab}`),
   ].map((name) => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
 ]);

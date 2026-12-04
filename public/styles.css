@@ -329,7 +329,23 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 36px; }
   font-size: 11px; line-height: 1; padding: 0; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.info-btn:hover { color: var(--text); }
+.info-btn:hover { color: var(--text); border-color: var(--accent); }
+.info-btn svg { display: block; }
+.info-dot { fill: currentColor; }
+.info-stem { stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; fill: none; }
+
+/* ---------------- Tooltip ---------------- */
+#tooltip {
+  position: fixed; z-index: 200; max-width: min(280px, calc(100vw - 16px));
+  padding: 9px 12px; border-radius: 10px; pointer-events: none;
+  background: var(--bg-0); border: 1px solid var(--glass-border); color: var(--text);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  font-size: 12px; line-height: 1.5; text-align: left; white-space: pre-line;
+  font-weight: 400; text-transform: none; letter-spacing: normal;
+}
+#tooltip[hidden], #tooltip > [hidden] { display: none; }
+.tip-title { font-weight: 650; margin-bottom: 2px; }
+.tip-foot { margin-top: 6px; color: var(--text-dim); font-size: 11px; }
 
 /* category text colors */
 .cat-low { color: var(--recovery-low); }

@@ -167,8 +167,8 @@
         }
         if (!day.hasData) root.append(svg('text', { x: left + plot / 2, y: y + 10, 'text-anchor': 'middle', class: 'chart-label', text: 'no data' }));
         for (const [from, to] of day.asleep) {
-          root.append(svg('rect', { x: x(from), y: y + 1, width: Math.max(1, x(to) - x(from)), height: row - 3, class: 'reg-asleep' }, [
-            svg('title', { text: `${UI.fmtDate(day.date)}: asleep ${clock(from)} – ${clock(to)}` })]));
+          root.append(svg('rect', { x: x(from), y: y + 1, width: Math.max(1, x(to) - x(from)), height: row - 3, class: 'reg-asleep',
+            'data-tip': `${UI.fmtDate(day.date)}: asleep ${clock(from)} – ${clock(to)}` }));
         }
       });
       const bottom = top + days.length * row;

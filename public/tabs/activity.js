@@ -59,8 +59,9 @@
           const kind = steps == null ? 'heat-none' : steps ? 'heat-steps' : 'heat-zero';
           root.append(svg('rect', {
             x: left + hour * cell, y: y + 1, width: cell - 1, height: row - 2, class: kind,
+            'data-tip': `${UI.fmtDate(day.date)} ${hour}:00: ${steps == null ? 'no data' : `${steps} steps`}`,
             'fill-opacity': steps ? (0.15 + 0.85 * Math.sqrt(steps / max)).toFixed(2) : null,
-          }, [svg('title', { text: `${UI.fmtDate(day.date)} ${hour}:00: ${steps == null ? 'no data' : `${steps} steps`}` })]));
+          }));
         });
       });
       return root;

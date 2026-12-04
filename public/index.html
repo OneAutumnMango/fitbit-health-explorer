@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
   <title>Fitbit Health Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -21,8 +22,8 @@
         </span>
         <span id="updated" class="updated" hidden></span>
         <span id="announce" class="visually-hidden" role="status"></span>
-        <button class="btn-ghost" type="button" id="refresh-btn" disabled>Refresh now</button>
-        <select id="days-select" aria-label="Time range">
+        <button class="btn-ghost" type="button" id="refresh-btn" data-tip="Sync with Google now. It also happens by itself on a schedule." disabled>Refresh now</button>
+        <select id="days-select" data-tip="How far back the charts go." aria-label="Time range">
           <option value="7">Last 7 days</option>
           <option value="14">Last 14 days</option>
           <option value="30" selected>Last 30 days</option>
@@ -30,11 +31,11 @@
           <option value="365">Last 365 days</option>
           <option value="all">All</option>
         </select>
-        <button class="btn-ghost" type="button" id="export-btn">Export</button>
-        <button class="btn-ghost" type="button" id="settings-btn">Settings</button>
+        <button class="btn-ghost" type="button" id="export-btn" data-tip="Download your data as CSV or JSON, or back it up.">Export</button>
+        <button class="btn-ghost" type="button" id="settings-btn" data-tip="Your details used by the scores, such as sex, waist and sleep need.">Settings</button>
         <button class="btn-ghost icon-btn" type="button" id="theme-toggle" aria-label="Toggle light / dark">🌙</button>
-        <button class="btn-primary" type="button" id="login-btn">Connect with Google</button>
-        <button class="btn-ghost" type="button" id="logout-btn" hidden>Disconnect</button>
+        <button class="btn-primary" type="button" id="login-btn" data-tip="Sign in so the app can read your Fitbit data. It only asks to read.">Connect with Google</button>
+        <button class="btn-ghost" type="button" id="logout-btn" data-tip="Forget the Google sign-in. Data already stored stays." hidden>Disconnect</button>
       </div>
     </div>
     <p class="header-meta">
@@ -182,6 +183,7 @@
   <script src="info-content.js"></script>
   <script src="api.js"></script>
   <script src="charts.js"></script>
+  <script src="tooltip.js"></script>
   <script src="tabs/home.js"></script>
   <script src="tabs/sleep.js"></script>
   <script src="tabs/rhythm.js"></script>

@@ -43,8 +43,7 @@
         const x = (t) => ((Date.parse(t) - start) / (end - start)) * width;
         const root = svg('svg', { width, height: 34, role: 'img', 'aria-label': `Tracker worn ${UI.fmtDuration(day.wearMinutes)}. The times are listed below.` }, [
           svg('rect', { x: 0, y: 0, width, height: 16, class: 'reg-row' }),
-          ...day.wear.map((s) => svg('rect', { x: x(s.from), y: 0, width: Math.max(1, x(s.to) - x(s.from)), height: 16, class: 'worn' }, [
-            svg('title', { text: `Worn ${clock(s.from)} – ${clock(s.to)}` })])),
+          ...day.wear.map((s) => svg('rect', { x: x(s.from), y: 0, width: Math.max(1, x(s.to) - x(s.from)), height: 16, class: 'worn', 'data-tip': `Worn ${clock(s.from)} – ${clock(s.to)}` })),
           svg('text', { x: 0, y: 30, class: 'chart-label', text: clock(start) }),
           svg('text', { x: width / 2, y: 30, 'text-anchor': 'middle', class: 'chart-label', text: clock(start + (end - start) / 2) }),
           svg('text', { x: width, y: 30, 'text-anchor': 'end', class: 'chart-label', text: clock(end) }),
