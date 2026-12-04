@@ -352,6 +352,8 @@ function main() {
     dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
   });
   const scheduler = createScheduler({
+    intervalMs: config.syncIntervalMs,
+    stepDelayMs: config.stepDelayMs,
     run: async () => {
       const { connected, needsReconnect } = auth.status();
       if (!connected || needsReconnect) return undefined;

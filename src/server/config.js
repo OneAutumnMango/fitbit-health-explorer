@@ -85,6 +85,16 @@ function backupDirWarning({ dataDir, backup: { dir } }) {
     + 'or backups are lost when the container is replaced';
 }
 
+// A number from the environment, within [min, max].
+function parseNumber(env, name, fallback, min, max) {
+  const text = env[name] || String(fallback);
+  const value = Number(text);
+  if (!/^\d+(\.\d+)?$/.test(text) || value < min || value > max) {
+    throw new Error(`${name} must be a number from ${min} to ${max}: ${text}`);
+  }
+  return value;
+}
+
 // The OAuth client, if both variables are set; otherwise credentials.json is used.
 function parseGoogleClient(env) {
   const client_id = env.GOOGLE_CLIENT_ID?.trim();
@@ -106,6 +116,9 @@ function loadConfig(env = process.env) {
     timeZone: parseTimeZone(env.TZ),
     backfillStart: parseDate(env.BACKFILL_START),
     backup: parseBackup(env),
+    // At least 5 minutes, to stay well within Google's request limits.
+    syncIntervalMs: parseNumber(env, 'SYNC_INTERVAL_MINUTES', 60, 5, 1440) * 60000,
+    stepDelayMs: parseNumber(env, 'BACKFILL_STEP_DELAY_SECONDS', 1, 0, 3600) * 1000,
   };
 }
 

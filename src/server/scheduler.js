@@ -1,4 +1,4 @@
-// scheduler.js — runs the sync job hourly and on demand, and backfill steps in
+// scheduler.js — runs the sync job periodically and on demand, and backfill steps in
 // between. Only one of them runs at a time.
 function createScheduler({ run, step, intervalMs = 3600000, stepDelayMs = 1000 }) {
   let current = null; // the sync run, queued or in progress

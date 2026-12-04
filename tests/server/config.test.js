@@ -72,3 +72,14 @@ test('a backup folder outside the data folder is pointed out', () => {
     assert.match(warn(env), /outside the data folder/);
   }
 });
+
+test('sync interval and backfill pause are configurable within limits', () => {
+  assert.equal(loadConfig({}).syncIntervalMs, 3600000);
+  assert.equal(loadConfig({}).stepDelayMs, 1000);
+  assert.equal(loadConfig({ SYNC_INTERVAL_MINUTES: '15', BACKFILL_STEP_DELAY_SECONDS: '0' }).syncIntervalMs, 900000);
+  assert.equal(loadConfig({ BACKFILL_STEP_DELAY_SECONDS: '2.5' }).stepDelayMs, 2500);
+  for (const bad of ['1', '2000', 'hourly', '-5']) {
+    assert.throws(() => loadConfig({ SYNC_INTERVAL_MINUTES: bad }), /SYNC_INTERVAL_MINUTES/);
+  }
+  assert.throws(() => loadConfig({ BACKFILL_STEP_DELAY_SECONDS: 'x' }), /BACKFILL_STEP_DELAY_SECONDS/);
+});
