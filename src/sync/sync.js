@@ -232,6 +232,13 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
   const device = firstDevice(dash);
   if (device) store.setSetting('device', device);
 
+  // A new zone or age changes every day's inputs. Started at once, so that a
+  // crash during the requests below cannot leave the old scores for good.
+  const settings = store.getSettings();
+  if ((before.timeZone || 'UTC') !== zone || settings.profile?.age !== before.profile?.age) {
+    await scoring.rescoreAll(store);
+  }
+
   let intraday = { refreshed: false, hrFrom: null };
   if (health.createFetchers) {
     const fetchers = health.createFetchers(accessToken);
@@ -247,21 +254,14 @@ async function runSync({ store, accessToken, health, timeZone = null, now = new 
     ...(intraday.refreshed ? { intradayRefreshed: today } : {}),
   });
 
-  // A new zone or age changes every day's inputs; otherwise only the days from
-  // the oldest one written, and those that look back on them.
-  const settings = store.getSettings();
-  const changed = (before.timeZone || 'UTC') !== zone
-    || (settings.profile?.age !== before.profile?.age);
-  if (changed) scoring.rescoreAll(store);
-  else {
-    const oldest = [
-      fetchStart,
-      ...dates,
-      ...(dash.sleep?.sessions || []).filter((s) => s.end).map((s) => localDate(s.end, zone)),
-      ...(intraday.hrFrom ? [localDate(intraday.hrFrom, zone)] : []),
-    ].sort()[0];
-    scoring.recomputeRange(store, oldest, addDays(today, scoring.SCORE_REACH_DAYS));
-  }
+  // The days from the oldest one written, and those that look back on them.
+  const oldest = [
+    fetchStart,
+    ...dates,
+    ...(dash.sleep?.sessions || []).filter((s) => s.end).map((s) => localDate(s.end, zone)),
+    ...(intraday.hrFrom ? [localDate(intraday.hrFrom, zone)] : []),
+  ].sort()[0];
+  scoring.recomputeRange(store, oldest, addDays(today, scoring.SCORE_REACH_DAYS));
 
   return { datesWritten: dates.length, failed: errors.map((e) => e.name) };
 }

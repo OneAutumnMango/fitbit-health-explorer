@@ -101,14 +101,14 @@ function createServer({ config, store, auth, scheduler, publicDir }) {
   }
 
   // All or nothing. Scores depend on every setting, so all are recomputed.
-  function saveSettings(body) {
+  async function saveSettings(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Settings must be an object');
     for (const [key, value] of Object.entries(body)) {
       if (!Object.hasOwn(SETTINGS, key)) throw httpError(400, `Unknown setting: ${key}`);
       if (!SETTINGS[key](value)) throw httpError(400, `Invalid value for ${key}`);
     }
     store.updateSettings(body);
-    rescoreAll(store);
+    await rescoreAll(store);
     return userSettings();
   }
 
@@ -260,7 +260,6 @@ function main() {
   catch (e) { console.error(e.message); process.exit(1); }
 
   const store = getStore({ dir: config.dataDir });
-  if (ensureScoreVersion(store)) console.log('Scores recomputed with the current formulas');
   const auth = createAuth({
     dataDir: config.dataDir, redirectUri: config.redirectUri, googleClient: config.googleClient,
   });
@@ -284,6 +283,11 @@ function main() {
   createServer({ config, store, auth, scheduler, publicDir }).listen(config.port, config.host, () => {
     console.log(`Dashboard on http://${config.host}:${config.port}`);
     if (!auth.status().hasCredentials) console.log(`Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or add credentials.json to ${path.resolve(config.dataDir)}`);
+    // In the background: the page is served meanwhile.
+    ensureScoreVersion(store).then(
+      (done) => { if (done) console.log('Scores recomputed with the current formulas'); },
+      (e) => console.error(`[scores] ${e.message}`),
+    );
     scheduler.start();
   });
   // As PID 1 in a container, Node ignores these unless handled.

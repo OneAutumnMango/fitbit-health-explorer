@@ -2,6 +2,7 @@
 // formulas and saves one row per date:
 // { date, recovery, sleep, load, trimp, hrvStatus, sri, fitnessAge, vo2, detail }
 // A missing input gives null plus a reason, never a default value.
+const { setImmediate: nextTurn } = require('timers/promises');
 const formulas = require('./formulas');
 const { computeBaselines, addDays } = require('./baselines');
 const { dayBounds } = require('./dates');
@@ -12,6 +13,7 @@ const SCORE_REACH_DAYS = 66;
 const RESTING_HR_MAX_AGE_DAYS = 30;
 const LOAD_TAU = 100; // app estimate
 const SRI_DAYS = 7;
+const BATCH_DAYS = 14; // per transaction of a full rescore
 const DAY_MINUTES = 1440;
 const MINUTE = 60000;
 
@@ -228,18 +230,58 @@ function recomputeAll(store) {
   return recomputeRange(store);
 }
 
-// Recompute everything. The version is cleared first, so that if this fails the
-// next start tries again.
+// First and last date that can have a score, or null.
+function dataSpan(store) {
+  const daily = store.dateSpan('daily');
+  const hr = store.hrSpan();
+  // A day either side of the UTC dates covers every time zone.
+  const dates = [
+    daily.first, daily.last, hr && addDays(hr.first.slice(0, 10), -1), hr && addDays(hr.last.slice(0, 10), 1),
+  ].filter(Boolean).sort();
+  return dates.length ? { first: dates[0], last: dates.at(-1) } : null;
+}
+
+const jobs = new WeakMap(); // store -> the full rescore in progress
+
+// Newest first, one transaction per batch, letting requests, syncs and backfill
+// steps run between batches. Each batch reads the store afresh.
+async function rescoreBatches(store, job) {
+  try {
+    do {
+      job.again = false;
+      await nextTurn();
+      const span = dataSpan(store);
+      for (let to = span?.last; span && to >= span.first && !job.again; to = addDays(to, -BATCH_DAYS)) {
+        const from = addDays(to, 1 - BATCH_DAYS);
+        recomputeRange(store, from > span.first ? from : span.first, to);
+        await nextTurn();
+      }
+    } while (job.again);
+    store.setSetting('scoreVersion', SCORE_VERSION);
+  } finally {
+    jobs.delete(store);
+  }
+}
+
+// Recompute everything. The version is cleared before this returns and set only
+// when every batch is done, so that after a failure or crash the next start
+// tries again. A call during a rescore makes that one start over.
 function rescoreAll(store) {
   store.setSetting('scoreVersion', undefined);
-  recomputeAll(store);
-  store.setSetting('scoreVersion', SCORE_VERSION);
+  let job = jobs.get(store);
+  if (job) job.again = true;
+  else {
+    job = { again: false };
+    jobs.set(store, job);
+    job.done = rescoreBatches(store, job);
+  }
+  return job.done;
 }
 
 // Rescore everything once when the stored rows were made by older formulas.
-function ensureScoreVersion(store) {
+async function ensureScoreVersion(store) {
   if (store.getSetting('scoreVersion') === SCORE_VERSION) return false;
-  rescoreAll(store);
+  await rescoreAll(store);
   return true;
 }
 

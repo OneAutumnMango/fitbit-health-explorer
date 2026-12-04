@@ -7,7 +7,7 @@ const { DataStore } = require('../../src/store/db');
 const { addDays, computeBaselines } = require('../../src/core/baselines');
 const formulas = require('../../src/core/formulas');
 const {
-  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, rescoreAll, sleepDays, SCORE_REACH_DAYS,
+  computeAndSaveScores, recomputeRange, recomputeAll, ensureScoreVersion, rescoreAll, sleepDays, SCORE_REACH_DAYS, SCORE_VERSION,
 } = require('../../src/core/scoring');
 
 function freshStore() {
@@ -146,15 +146,43 @@ test('sleep regularity days need a non-nap sleep, and naps still count as asleep
   assert.equal(both.at(-1).filter(Boolean).length, 5 * 60);
 });
 
-test('a rescore that fails is retried at the next start', () => {
+test('a rescore of years yields between batches and finishes with every date', async () => {
+  const s = freshStore();
+  for (let i = 0; i < 100; i++) s.upsertDailyMetric(addDays(DATE, -i), { steps: 1 });
+  s.setSetting('scoreVersion', 1);
+  let between = 0;
+  let done = false;
+  const tick = () => { if (done) return; between++; assert.equal(s.getSetting('scoreVersion'), undefined); setImmediate(tick); };
+  const run = rescoreAll(s);
+  setImmediate(tick);
+  await run;
+  done = true;
+  assert.ok(between >= 3, `yielded ${between} times`);
+  assert.equal(s.getScoresRange().length, 100);
+  assert.equal(s.getSetting('scoreVersion'), SCORE_VERSION);
+});
+
+test('a rescore asked for during a rescore starts over, so no row keeps old settings', async () => {
+  const s = freshStore();
+  for (let i = 0; i < 100; i++) s.upsertDailyMetric(addDays(DATE, -i), { steps: 1 });
+  const first = rescoreAll(s);
+  await new Promise((r) => setImmediate(() => setImmediate(() => setImmediate(r))));
+  s.updateSettings({ sleepNeedBaseMinutes: 600 });
+  const second = rescoreAll(s);
+  await Promise.all([first, second]);
+  assert.deepEqual([...new Set(s.getScoresRange().map((r) => r.detail.sleep.needMin))], [600]);
+  assert.equal(s.getSetting('scoreVersion'), SCORE_VERSION);
+});
+
+test('a rescore that fails is retried at the next start', async () => {
   const s = freshStore();
   s.upsertDailyMetric(DATE, { steps: 1 });
-  ensureScoreVersion(s);
+  await ensureScoreVersion(s);
   const save = s.saveScores;
   s.saveScores = () => { throw new Error('disk full'); };
-  assert.throws(() => rescoreAll(s), /disk full/);
+  await assert.rejects(rescoreAll(s), /disk full/);
   s.saveScores = save;
-  assert.equal(ensureScoreVersion(s), true);
+  assert.equal(await ensureScoreVersion(s), true);
 });
 
 test('recompute covers the range only and includes days that have only heart rate', () => {
@@ -168,16 +196,16 @@ test('recompute covers the range only and includes days that have only heart rat
   assert.equal(SCORE_REACH_DAYS, 66);
 });
 
-test('an old score version is recomputed once', () => {
+test('an old score version is recomputed once', async () => {
   const s = freshStore();
   s.upsertDailyMetric(DATE, { steps: 1 });
   s.saveScores(DATE, { recovery: 72, strain: 8.4, readiness: 60, bioAge: 30 });
-  assert.equal(ensureScoreVersion(s), true);
-  assert.equal(s.getSetting('scoreVersion'), 2);
+  assert.equal(await ensureScoreVersion(s), true);
+  assert.equal(s.getSetting('scoreVersion'), SCORE_VERSION);
   assert.deepEqual(Object.keys(s.getScores(DATE)).sort(),
     ['date', 'detail', 'fitnessAge', 'hrvStatus', 'load', 'recovery', 'sleep', 'sri', 'trimp', 'vo2']);
   s.saveScores(DATE, { recovery: 1 });
-  assert.equal(ensureScoreVersion(s), false);
+  assert.equal(await ensureScoreVersion(s), false);
   assert.equal(s.getScores(DATE).recovery, 1);
 });
 
