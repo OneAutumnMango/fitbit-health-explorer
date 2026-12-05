@@ -1,6 +1,6 @@
 {
   "name": "fitbit-health-explorer",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Free, open-source WHOOP/Bevel alternative — a self-hosted Fitbit health dashboard with recovery, sleep, load & fitness age scores via Google Health API",
   "keywords": [
     "fitbit",
